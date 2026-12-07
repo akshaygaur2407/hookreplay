@@ -15,7 +15,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import config
 from app.database import SessionLocal, engine
-from app.models import ChaosAttempt, AuthSession, Endpoint, Event, OtpCode, Replay, User, ChaosRun
+from app.models import (
+    AuthSession,
+    ChaosAttempt,
+    ChaosRun,
+    Endpoint,
+    Event,
+    OtpCode,
+    Replay,
+    User,
+)
 from app.models.endpoint import utcnow
 
 log = logging.getLogger("hookreplay.cleanup")

@@ -7,9 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import config
 from app.config import FRONTEND_ORIGINS
-from app.services.cleanup import cleanup_loop
 from app.routers import auth, capture, chaos, endpoints
 from app.services.chaos import mark_interrupted_runs, shutdown_runs
+from app.services.cleanup import cleanup_loop
 
 logging.basicConfig(level=logging.INFO)
 

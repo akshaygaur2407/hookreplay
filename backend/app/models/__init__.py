@@ -5,6 +5,12 @@ from app.models.replay import Replay
 from app.models.user import AuthSession, OtpCode, User
 
 __all__ = [
-    "Endpoint", "Event", "Replay", "User", "AuthSession", "OtpCode",
-    "ChaosRun", "ChaosAttempt",
+    "AuthSession",
+    "ChaosAttempt",
+    "ChaosRun",
+    "Endpoint",
+    "Event",
+    "OtpCode",
+    "Replay",
+    "User",
 ]
