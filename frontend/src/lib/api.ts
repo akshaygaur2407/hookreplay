@@ -1,4 +1,4 @@
-import type { Endpoint, HookEvent, ReplayResult, Page } from "./types";
+import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot } from "./types";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -21,8 +21,10 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
     let detail = `Request failed (${res.status})`;
     try {
       const data = await res.json();
-      detail = Array.isArray(data.detail) ? data.detail[0]?.msg ?? detail : data.detail ?? detail;
-    } catch {}
+      detail = Array.isArray(data.detail)
+        ? validationMessage(data.detail[0])
+        : (data.detail ?? detail);
+    } catch { }
     throw new ApiError(res.status, detail);
   }
   return res.json();
@@ -57,4 +59,36 @@ export async function getEventBody(slug: string, id: number): Promise<Uint8Array
   });
   if (!res.ok) throw new ApiError(res.status, `Could not load request body (${res.status})`);
   return new Uint8Array(await res.arrayBuffer());
+}
+
+export type ChaosRequest = {
+  scenario: ChaosScenario;
+  target_url: string;
+  delay_s: number;
+  jitter_s: number;
+  timeout_s: number;
+  copies?: number;
+  spacing_ms?: number;
+  previous_events?: number;
+  max_attempts?: number;
+  backoff_base_s?: number;
+};
+
+export const startChaos = (slug: string, eventId: number, body: ChaosRequest) =>
+  api<ChaosSnapshot>(`/api/endpoints/${slug}/events/${eventId}/chaos`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const listChaosRuns = (slug: string, eventId: number) =>
+  api<ChaosRun[]>(`/api/endpoints/${slug}/chaos?event_id=${eventId}`);
+
+export const getChaosRun = (id: number) => api<ChaosSnapshot>(`/api/chaos/${id}`);
+
+export const cancelChaos = (id: number) =>
+  api<{ cancelling: boolean }>(`/api/chaos/${id}/cancel`, { method: "POST" });
+
+function validationMessage(item: { loc?: (string | number)[]; msg?: string }): string {
+  const field = item.loc?.filter((p) => p !== "body").join(".");
+  return field ? `${field}: ${item.msg}` : (item.msg ?? "Invalid request");
 }

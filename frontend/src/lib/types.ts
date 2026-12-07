@@ -34,3 +34,38 @@ export interface Page<T> {
   total: number;
   has_more: boolean;
 }
+
+export type ChaosScenario = "delay" | "duplicate" | "out_of_order" | "retry";
+export type RunStatus = "running" | "completed" | "cancelled" | "failed";
+export type AttemptStatus = "pending" | "sending" | "done" | "cancelled";
+
+export interface ChaosAttempt {
+  id: number;
+  seq: number;
+  event_id: number;
+  label: string;
+  planned_offset_ms: number;
+  status: AttemptStatus;
+  sent_at_ms: number | null;
+  status_code: number | null;
+  error: string | null;
+  duration_ms: number | null;
+  response_body: string | null;
+}
+
+export interface ChaosRun {
+  id: number;
+  event_id: number;
+  scenario: ChaosScenario;
+  target_url: string;
+  params: Record<string, unknown>;
+  status: RunStatus;
+  created_at: string;
+  finished_at: string | null;
+  error: string | null;
+}
+
+export interface ChaosSnapshot {
+  run: ChaosRun;
+  attempts: ChaosAttempt[];
+}
