@@ -90,7 +90,9 @@ def _human(seconds: int) -> str:
     return f"{math.ceil(seconds / 60)} minutes"
 
 
-async def enforce(key: str, limit: int, window: int, message: str = "Too many requests.") -> None:
+async def enforce(
+    key: str, limit: int, window: int, message: str = "Too many requests."
+) -> None:
     if not config.RATE_LIMIT_ENABLED:
         return
     allowed, retry_after = await limiter.hit(key, limit, window)
@@ -102,7 +104,9 @@ async def enforce(key: str, limit: int, window: int, message: str = "Too many re
         )
 
 
-def limit_by_ip(name: str, limit: int, window: int, message: str = "Too many requests."):
+def limit_by_ip(
+    name: str, limit: int, window: int, message: str = "Too many requests."
+):
     """Dependency factory: limit a route per client IP."""
 
     async def dependency(request: Request) -> None:

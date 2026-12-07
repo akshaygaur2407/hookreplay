@@ -7,8 +7,9 @@ import { CopyButton } from "./CopyButton";
 import { MethodBadge } from "./MethodBadge";
 import { ReplayPanel } from "./ReplayPanel";
 import { SignaturePanel } from "./SignaturePanel";
+import { ChaosPanel } from "./ChaosPanel";
 
-type Tab = "body" | "headers" | "signature" | "replay";
+type Tab = "body" | "headers" | "signature" | "replay" | "chaos";
 
 interface Props {
   slug: string;
@@ -58,6 +59,7 @@ export function EventDetail({ slug, event, results, onResult }: Props) {
       id: "replay",
       label: results.length ? `Replay (${results.length})` : "Replay",
     },
+    { id: "chaos", label: "Chaos" },
   ];
 
   return (
@@ -95,8 +97,8 @@ export function EventDetail({ slug, event, results, onResult }: Props) {
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition-colors ${tab === t.id
-                ? "border-signal text-fg"
-                : "border-transparent text-muted hover:text-fg"
+              ? "border-signal text-fg"
+              : "border-transparent text-muted hover:text-fg"
               }`}
           >
             {t.label}
@@ -162,6 +164,7 @@ export function EventDetail({ slug, event, results, onResult }: Props) {
             onResult={onResult}
           />
         )}
+        {tab === "chaos" && <ChaosPanel slug={slug} event={event} />}
       </div>
     </div>
   );

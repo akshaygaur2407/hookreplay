@@ -33,3 +33,40 @@ async def slow(seconds: float, request: Request):
     await request.body()
     await asyncio.sleep(seconds)
     return {"waited": seconds}
+
+
+import hashlib
+from collections import Counter
+
+_flaky_seen: Counter = Counter()
+_bodies: Counter = Counter()
+
+
+@app.api_route("/flaky/{fail_n}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def flaky(fail_n: int, request: Request):
+    """Fails with 503 for the first fail_n requests, then succeeds. Reset with POST /reset."""
+    await request.body()
+    _flaky_seen[fail_n] += 1
+    n = _flaky_seen[fail_n]
+    print(f"/flaky/{fail_n}: request #{n}")
+    if n <= fail_n:
+        return Response("temporarily unavailable", status_code=503)
+    return {"ok": True, "succeeded_on_request": n}
+
+
+@app.api_route("/idempotent", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def idempotent(request: Request):
+    """Reports whether it has seen this exact body before."""
+    body = await request.body()
+    key = hashlib.sha256(body).hexdigest()[:12]
+    _bodies[key] += 1
+    n = _bodies[key]
+    print(f"/idempotent {key}: {'NEW' if n == 1 else f'DUPLICATE (seen {n} times)'}")
+    return {"ok": True, "times_seen": n}
+
+
+@app.post("/reset")
+async def reset():
+    _flaky_seen.clear()
+    _bodies.clear()
+    return {"reset": True}

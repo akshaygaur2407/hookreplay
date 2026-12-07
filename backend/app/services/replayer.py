@@ -19,11 +19,11 @@ SKIP_HEADERS = {
 }
 
 
-async def send_replay(event: Event, target_url: str) -> dict:
+async def send_replay(event: Event, target_url: str, timeout: float = 10) -> dict:
     headers = [(k, v) for k, v in event.headers if k.lower() not in SKIP_HEADERS]
     start = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             resp = await client.request(
                 event.method, target_url, headers=headers, content=event.body
             )

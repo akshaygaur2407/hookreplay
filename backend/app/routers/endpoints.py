@@ -5,19 +5,20 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, HttpUrl
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import config
 from app.database import SessionLocal, get_db
-from app.models import Endpoint, Event, Replay, User
+from app.models import ChaosAttempt, ChaosRun, Endpoint, Event, Replay, User
+from app.services import chaos
 from app.services.broadcaster import broadcaster
 from app.services.deps import get_current_user
+from app.services.ratelimit import enforce
 from app.services.replayer import send_replay
 from app.services.serializers import serialize_event
 from app.services.slug import generate_slug
 from app.services.ssrf import UnsafeTarget, validate_target
-from app import config
-from app.services.ratelimit import enforce
 
 router = APIRouter(prefix="/api")
 
@@ -37,7 +38,10 @@ async def create_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     await enforce(
-        f"create-endpoint:{user.id}", config.CREATE_ENDPOINT_PER_HOUR, 3600, "You're creating endpoints too quickly."
+        f"create-endpoint:{user.id}",
+        config.CREATE_ENDPOINT_PER_HOUR,
+        3600,
+        "You're creating endpoints too quickly.",
     )
     owned = (
         await db.execute(
@@ -189,7 +193,10 @@ async def replay_event(
     db: AsyncSession = Depends(get_db),
 ):
     await enforce(
-        f"replay:{user.id}", config.REPLAY_PER_USER_PER_MIN, 60, "You're replaying too quickly."
+        f"replay:{user.id}",
+        config.REPLAY_PER_USER_PER_MIN,
+        60,
+        "You're replaying too quickly.",
     )
     endpoint = await get_owned_endpoint(db, slug, user)
 
@@ -309,3 +316,28 @@ async def get_owned_endpoint(
         )
 
     return endpoint
+
+
+@router.delete("/endpoints/{slug}")
+async def delete_endpoint(
+    slug: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    endpoint = await get_owned_endpoint(db, slug, user)
+
+    # Stop any chaos runs still in flight for this endpoint, then delete their rows.
+    chaos.cancel_endpoint_runs(endpoint.id)
+    run_ids = select(ChaosRun.id).where(ChaosRun.endpoint_id == endpoint.id)
+    await db.execute(delete(ChaosAttempt).where(ChaosAttempt.run_id.in_(run_ids)))
+    await db.execute(delete(ChaosRun).where(ChaosRun.endpoint_id == endpoint.id))
+
+    # Delete children explicitly: SQLite doesn't enforce ON DELETE CASCADE by default
+    event_ids = select(Event.id).where(Event.endpoint_id == endpoint.id)
+    await db.execute(delete(Replay).where(Replay.event_id.in_(event_ids)))
+    await db.execute(delete(Event).where(Event.endpoint_id == endpoint.id))
+
+    await db.delete(endpoint)
+    await db.commit()
+
+    return {"deleted": True}
