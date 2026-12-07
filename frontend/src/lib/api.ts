@@ -1,4 +1,4 @@
-import type { Endpoint, HookEvent, ReplayResult, Page, ChaosAttempt, ChaosRun, ChaosScenario, ChaosSnapshot } from "./types";
+import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot } from "./types";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -21,8 +21,10 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
     let detail = `Request failed (${res.status})`;
     try {
       const data = await res.json();
-      detail = Array.isArray(data.detail) ? data.detail[0]?.msg ?? detail : data.detail ?? detail;
-    } catch {}
+      detail = Array.isArray(data.detail)
+        ? validationMessage(data.detail[0])
+        : (data.detail ?? detail);
+    } catch { }
     throw new ApiError(res.status, detail);
   }
   return res.json();
