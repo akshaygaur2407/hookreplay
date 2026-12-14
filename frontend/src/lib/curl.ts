@@ -54,30 +54,33 @@ function toBase64(bytes: Uint8Array): string {
 export function toCurl({ method, url, headers, body }: CurlInput): string {
   const verb = method.toUpperCase();
   const head = verb === "HEAD";
-  const parts = [head ? "curl --head" : `curl -X ${verb}`, shellQuote(url)];
+
+  // the method and URL stay together on the first line
+  const first = `${head ? "curl --head" : `curl -X ${verb}`} ${shellQuote(url)}`;
+  const rest: string[] = [];
 
   let hasContentType = false;
   for (const [name, value] of headers) {
     const lower = name.toLowerCase();
     if (lower === "content-type") hasContentType = true;
     if (SKIP.has(lower)) continue;
-    parts.push(`-H ${shellQuote(`${name}: ${value}`)}`);
+    rest.push(`-H ${shellQuote(`${name}: ${value}`)}`);
   }
 
   let prefix = "";
   if (body.length > 0 && !head) {
     // without this, curl adds its own form-encoded content type
-    if (!hasContentType) parts.push(`-H ${shellQuote("Content-Type:")}`);
+    if (!hasContentType) rest.push(`-H ${shellQuote("Content-Type:")}`);
 
     const text = asText(body);
     if (text !== null) {
-      parts.push(`--data-binary ${shellQuote(text)}`);
+      rest.push(`--data-binary ${shellQuote(text)}`);
     } else {
       // binary or control characters: rebuild the exact bytes from base64
       prefix = `echo ${shellQuote(toBase64(body))} | base64 -d | `;
-      parts.push("--data-binary @-");
+      rest.push("--data-binary @-");
     }
   }
 
-  return prefix + parts.join(" \\\n  ");
+  return prefix + [first, ...rest].join(" \\\n  ");
 }
