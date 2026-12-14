@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API, listEvents } from "../lib/api";
+import { matchesFilters, type EventFilters } from "../lib/filters";
 import type { HookEvent } from "../lib/types";
 
 function mergeById(...lists: HookEvent[][]): HookEvent[] {
@@ -8,47 +9,81 @@ function mergeById(...lists: HookEvent[][]): HookEvent[] {
   return [...map.values()].sort((a, b) => b.id - a.id);
 }
 
-export function useEvents(slug: string) {
-  const [events, setEvents] = useState<HookEvent[]>([]);
-  const [total, setTotal] = useState(0);
+export function useEvents(slug: string, filters: EventFilters) {
+  const [list, setList] = useState<{ events: HookEvent[]; total: number }>({
+    events: [],
+    total: 0,
+  });
   const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true); // the first page of this endpoint
+  const [filtering, setFiltering] = useState(false); // a refetch after a filter change
   const [loadingMore, setLoadingMore] = useState(false);
   const [live, setLive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [moreError, setMoreError] = useState<string | null>(null);
+  const [streamReady, setStreamReady] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
-  // ids already shown, so a live event and a fetched page never double-count
-  const known = useRef(new Set<number>());
+  const latestId = useRef(0);
+  const filtersRef = useRef(filters);
+  const { q, method } = filters;
 
+  // keeps live events checked against the filters currently applied
   useEffect(() => {
-    let cancelled = false;
-    const seen = known.current;
-    seen.clear();
-    setEvents([]);
-    setTotal(0);
+    filtersRef.current = filters;
+  });
+
+  // a different endpoint: start from scratch
+  useEffect(() => {
+    latestId.current = 0;
+    setList({ events: [], total: 0 });
     setHasMore(false);
     setLoading(true);
     setError(null);
     setMoreError(null);
+    setStreamReady(false);
+    setLive(false);
+  }, [slug]);
 
-    listEvents(slug)
+  // first page, and again whenever the filters change or the server asks for a resync
+  useEffect(() => {
+    let cancelled = false;
+    setFiltering(true);
+    setError(null);
+
+    listEvents(slug, { q, method })
       .then((page) => {
         if (cancelled) return;
-        page.items.forEach((e) => seen.add(e.id));
-        // merge: a live event may have arrived before this response did
-        setEvents((prev) => mergeById(page.items, prev));
-        setTotal(page.total);
+        const newest = page.latest_id ?? 0;
+        setList((s) => {
+          // live events newer than this page, that match, must survive the refetch
+          const live = s.events.filter((e) => e.id > newest && matchesFilters(e, { q, method }));
+          return { events: mergeById(page.items, live), total: page.total + live.length };
+        });
         setHasMore(page.has_more);
+        latestId.current = Math.max(latestId.current, newest);
+        setStreamReady(true);
       })
       .catch((e) => {
         if (!cancelled) setError((e as Error).message);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setFiltering(false);
+        }
       });
 
-    const es = new EventSource(`${API}/api/endpoints/${slug}/stream`, {
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, q, method, reloadTick]);
+
+  // the live stream: opened once per endpoint, after the first page is in
+  useEffect(() => {
+    if (!streamReady) return;
+
+    const es = new EventSource(`${API}/api/endpoints/${slug}/stream?after=${latestId.current}`, {
       withCredentials: true,
     });
     es.onopen = () => setLive(true);
@@ -60,41 +95,45 @@ export function useEvents(slug: string) {
       } catch {
         return;
       }
-      if (seen.has(ev.id)) return;
-      seen.add(ev.id);
-      setEvents((prev) => [ev, ...prev]);
-      setTotal((t) => t + 1);
+      latestId.current = Math.max(latestId.current, ev.id);
+      if (!matchesFilters(ev, filtersRef.current)) return;
+      setList((s) =>
+        s.events.some((e) => e.id === ev.id)
+          ? s
+          : { events: [ev, ...s.events], total: s.total + 1 },
+      );
     };
+    // the server could not replay everything we missed: reload the list
+    es.addEventListener("resync", () => setReloadTick((t) => t + 1));
 
-    return () => {
-      cancelled = true;
-      es.close();
-    };
-  }, [slug]);
+    return () => es.close();
+  }, [slug, streamReady]);
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore || events.length === 0) return;
+    if (loadingMore || !hasMore || list.events.length === 0) return;
     setLoadingMore(true);
     setMoreError(null);
     try {
-      const oldest = events[events.length - 1].id;
-      const page = await listEvents(slug, oldest);
-      page.items.forEach((e) => known.current.add(e.id));
-      setEvents((prev) => mergeById(prev, page.items));
-      setTotal(page.total);
+      const oldest = list.events[list.events.length - 1].id;
+      const page = await listEvents(slug, { before: oldest, q, method });
+      setList((s) => {
+        const events = mergeById(s.events, page.items);
+        return { events, total: Math.max(page.total, events.length) };
+      });
       setHasMore(page.has_more);
     } catch (e) {
       setMoreError((e as Error).message);
     } finally {
       setLoadingMore(false);
     }
-  }, [slug, events, hasMore, loadingMore]);
+  }, [slug, q, method, list.events, hasMore, loadingMore]);
 
   return {
-    events,
-    total: Math.max(total, events.length),
+    events: list.events,
+    total: Math.max(list.total, list.events.length),
     hasMore,
     loading,
+    filtering,
     loadingMore,
     live,
     error,

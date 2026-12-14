@@ -69,3 +69,17 @@ export interface ChaosSnapshot {
   run: ChaosRun;
   attempts: ChaosAttempt[];
 }
+
+export interface ResponseConfig {
+  status: number;
+  content_type: "application/json" | "text/plain" | "application/xml" | "text/xml";
+  body: string;
+  delay_ms: number;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  has_more: boolean;
+  latest_id?: number; // events list only
+}

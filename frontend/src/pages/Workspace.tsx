@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -9,6 +9,8 @@ import {
   LogOut,
   Plus,
   Trash2,
+  SlidersHorizontal,
+  Search,
   Webhook,
 } from "lucide-react";
 
@@ -21,9 +23,11 @@ import { Tooltip } from "../components/Tooltip";
 import { useAuth } from "../hooks/useAuth";
 import { useEvents } from "../hooks/useEvents";
 import { useNow } from "../hooks/useNow";
-import { createEndpoint, deleteEndpoint, getEndpoint, listEndpoints } from "../lib/api";
 import { expiry } from "../lib/format";
 import type { Endpoint, Page, ReplayResult } from "../lib/types";
+import { ResponseDialog } from "../components/ResponseDialog";
+import { createEndpoint, deleteEndpoint, getEndpoint, listEndpoints, listReplays } from "../lib/api";
+import { isFiltering, type EventFilters } from "../lib/filters";
 
 // keep in sync with MAX_EVENTS_PER_ENDPOINT in backend/app/services/retention.py
 const MAX_KEPT_REQUESTS = 500;
@@ -109,6 +113,17 @@ function WaitingForRequests({ url }: { url: string }) {
 
 /* ---------- one endpoint's live view ---------- */
 
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return debounced;
+}
+
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
 function EndpointView({
   endpoint,
   onRemove,
@@ -116,25 +131,67 @@ function EndpointView({
   endpoint: Endpoint;
   onRemove: () => void;
 }) {
+  const [search, setSearch] = useState("");
+  const [method, setMethod] = useState("");
+  const debouncedSearch = useDebounced(search, 300);
+  const filters = useMemo<EventFilters>(
+    () => ({ q: debouncedSearch, method }),
+    [debouncedSearch, method],
+  );
+  const filtersActive = isFiltering(filters);
+  const typedFilter = search.trim() !== "" || method !== "";
+
   const {
     events,
     total,
     hasMore,
     loading,
+    filtering,
     loadingMore,
     live,
     error,
     moreError,
     loadMore,
-  } = useEvents(endpoint.slug);
+  } = useEvents(endpoint.slug, filters);
   const now = useNow();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [replays, setReplays] = useState<Record<number, ReplayResult[]>>({});
+  const [responseOpen, setResponseOpen] = useState(false);
 
-  // pin the newest event once the first batch arrives
+  // keep a valid selection: the newest request, or none when nothing matches
   useEffect(() => {
-    if (selectedId === null && events.length > 0) setSelectedId(events[0].id);
+    if (events.length === 0) {
+      if (selectedId !== null) setSelectedId(null);
+      return;
+    }
+    if (selectedId === null || !events.some((e) => e.id === selectedId)) {
+      setSelectedId(events[0].id);
+    }
   }, [events, selectedId]);
+
+  // saved replay results for the selected request, merged with ones made this session
+  useEffect(() => {
+    if (selectedId === null) return;
+    let cancelled = false;
+    listReplays(endpoint.slug, selectedId)
+      .then((rows) => {
+        if (cancelled) return;
+        setReplays((prev) => {
+          const current = prev[selectedId] ?? [];
+          const known = new Set(current.map((r) => r.replay_id));
+          const merged = [...current, ...rows.filter((r) => !known.has(r.replay_id))].sort(
+            (a, b) => b.replay_id - a.replay_id,
+          );
+          return { ...prev, [selectedId]: merged };
+        });
+      })
+      .catch(() => {
+        /* history is optional */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [endpoint.slug, selectedId]);
 
   const selected = events.find((e) => e.id === selectedId) ?? null;
   const exp = expiry(endpoint.expires_at, now);
@@ -148,8 +205,22 @@ function EndpointView({
       : "border-line bg-raised text-fg";
 
   function addResult(eventId: number, r: ReplayResult) {
-    setReplays((prev) => ({ ...prev, [eventId]: [r, ...(prev[eventId] ?? [])] }));
+    setReplays((prev) => {
+      const current = prev[eventId] ?? [];
+      if (current.some((x) => x.replay_id === r.replay_id)) return prev;
+      return { ...prev, [eventId]: [r, ...current] };
+    });
   }
+
+  function clearFilters() {
+    setSearch("");
+    setMethod("");
+  }
+
+  const countText =
+    events.length < total
+      ? `Showing ${events.length} of ${total} ${filtersActive ? "matching " : ""}requests`
+      : `${total} ${filtersActive ? "matching " : ""}${total === 1 ? "request" : "requests"}`;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -190,8 +261,8 @@ function EndpointView({
                 align="end"
                 content={
                   exp.expired
-                    ? "This endpoint has expired. New requests sent to its URL are rejected with a 410 response. Create a new endpoint to keep receiving webhooks. Requests already captured stay visible."
-                    : "Each capture URL stops accepting requests 24 hours after it is created. After that, anything sent to it is rejected with a 410 response. Requests already captured stay visible."
+                    ? "This endpoint has expired. New requests sent to its URL are rejected with a 410 response. Create a new endpoint to keep receiving webhooks. Captured requests stay visible for 7 more days, then the endpoint is deleted."
+                    : "Each capture URL stops accepting requests 24 hours after it is created. After that, anything sent to it is rejected with a 410 response. Captured requests stay visible for 7 more days, then the endpoint is deleted."
                 }
               >
                 <span
@@ -203,6 +274,16 @@ function EndpointView({
                 </span>
               </Tooltip>
             )}
+
+            <button
+              type="button"
+              onClick={() => setResponseOpen(true)}
+              title="Choose what this URL sends back to the sender"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-fg transition-colors hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/40"
+            >
+              <SlidersHorizontal size={15} />
+              Response
+            </button>
 
             <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-line sm:block" />
 
@@ -219,13 +300,11 @@ function EndpointView({
         </div>
       </header>
 
-      {error && events.length === 0 ? (
+      {error && events.length === 0 && !filtersActive ? (
         <div className="grid flex-1 place-items-center px-6">
           <div className="max-w-md text-center">
             <AlertTriangle className="mx-auto text-warn" size={28} />
-            <h2 className="mt-4 text-lg font-semibold">
-              Couldn't load this endpoint
-            </h2>
+            <h2 className="mt-4 text-lg font-semibold">Couldn't load this endpoint</h2>
             <p className="mt-1 text-sm text-muted">{error}</p>
           </div>
         </div>
@@ -233,22 +312,78 @@ function EndpointView({
         <div className="grid flex-1 place-items-center text-muted">
           <Loader2 className="animate-spin" />
         </div>
-      ) : events.length === 0 ? (
+      ) : events.length === 0 && !filtersActive ? (
         <WaitingForRequests url={endpoint.url} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] lg:overflow-hidden">
           <div className="border-b border-line lg:overflow-y-auto lg:border-b-0 lg:border-r">
-            <p className="border-b border-line px-4 py-2.5 text-xs text-muted">
-              {events.length < total
-                ? `Showing ${events.length} of ${total} requests`
-                : `${total} ${total === 1 ? "request" : "requests"}`}
-            </p>
-            <EventList
-              events={events}
-              selectedId={selectedId}
-              now={now}
-              onSelect={setSelectedId}
-            />
+            {/* search and filters */}
+            <div className="space-y-2 border-b border-line p-3">
+              <div className="relative">
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search path, query, body…"
+                  aria-label="Search requests"
+                  maxLength={100}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-full rounded-lg border border-line bg-raised py-2 pl-9 pr-3 text-sm text-fg placeholder:text-muted focus:border-signal focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Filter by method"
+                  value={method}
+                  onChange={(e) => setMethod(e.target.value)}
+                  className="rounded-lg border border-line bg-raised px-2 py-1.5 text-xs text-fg focus:border-signal focus:outline-none"
+                >
+                  <option value="">All methods</option>
+                  {METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                {filtering && <Loader2 size={14} className="animate-spin text-muted" />}
+                {typedFilter && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="ml-auto text-xs text-muted transition-colors hover:text-fg"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <p className="border-b border-line px-4 py-2.5 text-xs text-muted">{countText}</p>
+
+            {error && (
+              <p role="alert" className="border-b border-line px-4 py-2.5 text-xs text-bad">
+                {error}
+              </p>
+            )}
+
+            {events.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-muted">
+                No requests match these filters.
+              </p>
+            ) : (
+              <EventList
+                events={events}
+                selectedId={selectedId}
+                now={now}
+                onSelect={setSelectedId}
+              />
+            )}
+
             {hasMore && (
               <div className="border-t border-line p-3">
                 <button
@@ -267,13 +402,14 @@ function EndpointView({
                 )}
               </div>
             )}
-            {!hasMore && total >= MAX_KEPT_REQUESTS && (
+            {!hasMore && !filtersActive && total >= MAX_KEPT_REQUESTS && (
               <p className="border-t border-line px-4 py-3 text-xs leading-relaxed text-muted">
                 Each endpoint keeps its newest {MAX_KEPT_REQUESTS} requests. Older ones are
                 removed automatically.
               </p>
             )}
           </div>
+
           <div className="lg:overflow-y-auto">
             {selected && (
               <EventDetail
@@ -287,6 +423,12 @@ function EndpointView({
           </div>
         </div>
       )}
+
+      <ResponseDialog
+        slug={endpoint.slug}
+        open={responseOpen}
+        onClose={() => setResponseOpen(false)}
+      />
     </div>
   );
 }
@@ -482,9 +624,8 @@ export default function Workspace() {
                     <Link
                       to={`/app/${ep.slug}`}
                       aria-current={current ? "page" : undefined}
-                      className={`block rounded-lg px-3 py-2 transition-colors ${
-                        current ? "bg-raised" : "hover:bg-raised/60"
-                      }`}
+                      className={`block rounded-lg px-3 py-2 transition-colors ${current ? "bg-raised" : "hover:bg-raised/60"
+                        }`}
                     >
                       <span className="block truncate font-mono text-sm">
                         {ep.slug.slice(0, 12)}

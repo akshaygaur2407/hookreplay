@@ -19,6 +19,9 @@ from app.services.replayer import send_replay
 from app.services.serializers import serialize_event
 from app.services.slug import generate_slug
 from app.services.ssrf import UnsafeTarget, validate_target
+from app.services.mock_response import ResponseConfig, serialize_response_config
+from app.services.stream import missed_events, parse_cursor
+from sqlalchemy import Text, cast, delete, func, or_, select
 
 router = APIRouter(prefix="/api")
 
@@ -30,6 +33,17 @@ MAX_ENDPOINTS_PER_USER = 50
 # ---------------------------------------------------------------------------
 # Endpoint management
 # ---------------------------------------------------------------------------
+
+def serialize_replay(r: Replay) -> dict:
+    return {
+        "replay_id": r.id,
+        "target_url": r.target_url,
+        "status_code": r.status_code,
+        "response_body": r.response_body,
+        "error": r.error,
+        "duration_ms": r.duration_ms,
+        "created_at": r.created_at.isoformat() + "Z",
+    }
 
 
 @router.post("/endpoints", status_code=201)
@@ -115,41 +129,60 @@ async def get_endpoint(
     return serialize_endpoint(endpoint)
 
 
+METHOD_PATTERN = "^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)$"
+
+
+def event_conditions(endpoint_id: int, q: str | None, method: str | None) -> list:
+    conditions = [Event.endpoint_id == endpoint_id]
+    if method:
+        conditions.append(Event.method == method)
+    if q:
+        # wildcards in the search text (% and _) are escaped, so they match literally
+        conditions.append(
+            or_(
+                Event.path.icontains(q, autoescape=True),
+                Event.query_string.icontains(q, autoescape=True),
+                Event.source_ip.icontains(q, autoescape=True),
+                Event.content_type.icontains(q, autoescape=True),
+                cast(Event.body, Text).icontains(q, autoescape=True),
+            )
+        )
+    return conditions
+
 @router.get("/endpoints/{slug}/events")
 async def list_events(
     slug: str,
     limit: int = Query(50, ge=1, le=100),
     before: int | None = Query(None, ge=1),
+    q: str | None = Query(None, max_length=100),
+    method: str | None = Query(None, pattern=METHOD_PATTERN),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     endpoint = await get_owned_endpoint(db, slug, user)
+    conditions = event_conditions(endpoint.id, (q or "").strip() or None, method)
 
     total = (
-        await db.execute(
-            select(func.count())
-            .select_from(Event)
-            .where(Event.endpoint_id == endpoint.id)
-        )
+        await db.execute(select(func.count()).select_from(Event).where(*conditions))
+    ).scalar_one()
+    # newest id on the endpoint regardless of filters: the client resumes its live feed from here
+    latest_id = (
+        await db.execute(select(func.max(Event.id)).where(Event.endpoint_id == endpoint.id))
     ).scalar_one()
 
-    query = select(Event).where(Event.endpoint_id == endpoint.id)
-
+    query = select(Event).where(*conditions)
     if before is not None:
         query = query.where(Event.id < before)
-
     rows = (
-        (await db.execute(query.order_by(Event.id.desc()).limit(limit + 1)))
-        .scalars()
-        .all()
+        (await db.execute(query.order_by(Event.id.desc()).limit(limit + 1))).scalars().all()
     )
 
     return {
         "items": [serialize_event(event) for event in rows[:limit]],
         "total": total,
         "has_more": len(rows) > limit,
+        "latest_id": latest_id or 0,
     }
-
 
 @router.get("/endpoints/{slug}/events/{event_id}/body")
 async def get_event_body(
@@ -231,53 +264,66 @@ async def replay_event(
     await db.commit()
     await db.refresh(replay)
 
-    return {
-        "replay_id": replay.id,
-        "target_url": target,
-        **result,
-    }
+    return serialize_replay(replay)
+
+
+def _frame(data: dict) -> str:
+    # the id: line is what makes the browser send Last-Event-ID when it reconnects
+    return f"id: {data['id']}\ndata: {json.dumps(data)}\n\n"
 
 
 @router.get("/endpoints/{slug}/stream")
 async def stream_events(
     slug: str,
     request: Request,
+    after: int | None = Query(None, ge=0, le=2**62),
 ):
-    # Authenticate and verify ownership using a short-lived DB session.
-    # Do not hold a database connection for the lifetime of the stream.
     async with SessionLocal() as db:
         user = await get_current_user(request, db)
-        await get_owned_endpoint(db, slug, user)
+        endpoint = await get_owned_endpoint(db, slug, user)
 
-    queue = broadcaster.subscribe(slug)
+        # Subscribe BEFORE reading the backlog, so nothing slips between the two.
+        queue = broadcaster.subscribe(slug)
+        try:
+            cursor = parse_cursor(request.headers.get("last-event-id"), after)
+            backlog: list[dict] = []
+            overflow = False
+            if cursor is not None:
+                backlog, overflow = await missed_events(db, endpoint.id, cursor)
+        except BaseException:
+            broadcaster.unsubscribe(slug, queue)
+            raise
 
     async def event_generator():
+        last_sent = 0
         try:
-            # Tell the browser when to reconnect.
             yield "retry: 3000\n\n"
+
+            if overflow:
+                # too much was missed to replay here: tell the client to reload the list
+                yield "event: resync\ndata: {}\n\n"
+            else:
+                for data in backlog:
+                    last_sent = data["id"]
+                    yield _frame(data)
 
             while not await request.is_disconnected():
                 try:
-                    data = await asyncio.wait_for(
-                        queue.get(),
-                        timeout=15,
-                    )
-                    yield f"data: {json.dumps(data)}\n\n"
-
+                    data = await asyncio.wait_for(queue.get(), timeout=15)
                 except TimeoutError:
-                    # Keep the connection alive.
                     yield ": ping\n\n"
-
+                    continue
+                if data["id"] <= last_sent:
+                    continue  # already delivered from the backlog
+                last_sent = data["id"]
+                yield _frame(data)
         finally:
             broadcaster.unsubscribe(slug, queue)
 
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-        },
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
@@ -341,3 +387,60 @@ async def delete_endpoint(
     await db.commit()
 
     return {"deleted": True}
+
+
+@router.get("/endpoints/{slug}/response")
+async def get_response_config(
+    slug: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    endpoint = await get_owned_endpoint(db, slug, user)
+    return serialize_response_config(endpoint)
+
+
+@router.put("/endpoints/{slug}/response")
+async def set_response_config(
+    slug: str,
+    payload: ResponseConfig,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"response-config:{user.id}", 60, 60, "You're changing settings too quickly.")
+    endpoint = await get_owned_endpoint(db, slug, user)
+
+    endpoint.response_status = payload.status
+    endpoint.response_content_type = payload.content_type
+    endpoint.response_body = payload.body or None
+    endpoint.response_delay_ms = payload.delay_ms
+    await db.commit()
+
+    return serialize_response_config(endpoint)
+
+
+@router.get("/endpoints/{slug}/events/{event_id}/replays")
+async def list_replays(
+    slug: str,
+    event_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    endpoint = await get_owned_endpoint(db, slug, user)
+    event = (
+        await db.execute(
+            select(Event).where(Event.id == event_id, Event.endpoint_id == endpoint.id)
+        )
+    ).scalar_one_or_none()
+    if event is None:
+        raise HTTPException(status_code=404, detail="Unknown event")
+
+    rows = (
+        (
+            await db.execute(
+                select(Replay).where(Replay.event_id == event.id).order_by(Replay.id.desc()).limit(50)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [serialize_replay(r) for r in rows]
