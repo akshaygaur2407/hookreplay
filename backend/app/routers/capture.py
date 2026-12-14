@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,6 +9,7 @@ from app.database import get_db
 from app.models import Endpoint, Event
 from app.models.endpoint import utcnow
 from app.services.broadcaster import broadcaster
+from app.services.mock_response import build_response
 from app.services.ratelimit import client_ip, enforce
 from app.services.retention import prune_events
 from app.services.serializers import serialize_event
@@ -81,4 +84,8 @@ async def capture(
     broadcaster.publish(slug, serialize_event(event))
     await prune_events(db, endpoint.id)
 
-    return {"received": True, "event_id": event.id}
+    # The request is already stored, so a sender that gives up during the delay loses nothing.
+    if endpoint.response_delay_ms:
+        await asyncio.sleep(endpoint.response_delay_ms / 1000)
+
+    return build_response(endpoint, event.id)

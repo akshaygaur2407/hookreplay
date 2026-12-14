@@ -8,6 +8,7 @@ import { MethodBadge } from "./MethodBadge";
 import { ReplayPanel } from "./ReplayPanel";
 import { SignaturePanel } from "./SignaturePanel";
 import { ChaosPanel } from "./ChaosPanel";
+import { CurlButton } from "./CurlButton";
 
 type Tab = "body" | "headers" | "signature" | "replay" | "chaos";
 
@@ -66,9 +67,10 @@ export function EventDetail({ slug, event, results, onResult }: Props) {
     <div className="px-6 py-5">
       <div className="flex items-start gap-3">
         <MethodBadge method={event.method} />
-        <h2 className="min-w-0 break-all font-mono text-base text-fg">
+        <h2 className="min-w-0 flex-1 break-all font-mono text-base text-fg">
           {requestLine(event)}
         </h2>
+        <CurlButton slug={slug} event={event} />
       </div>
 
       <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border border-line bg-panel p-4 lg:grid-cols-4">

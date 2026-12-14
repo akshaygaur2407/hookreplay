@@ -1,4 +1,4 @@
-import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot } from "./types";
+import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig } from "./types";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -32,10 +32,19 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
 
 export const createEndpoint = () => api<Endpoint>("/api/endpoints", { method: "POST" });
 
-export const listEvents = (slug: string, before?: number) =>
-  api<Page<HookEvent>>(
-    `/api/endpoints/${slug}/events?limit=50${before ? `&before=${before}` : ""}`,
-  );
+export const listEvents = (
+  slug: string,
+  opts: { before?: number; q?: string; method?: string } = {},
+) => {
+  const params = new URLSearchParams({ limit: "50" });
+  if (opts.before) params.set("before", String(opts.before));
+  if (opts.q?.trim()) params.set("q", opts.q.trim());
+  if (opts.method) params.set("method", opts.method);
+  return api<Page<HookEvent>>(`/api/endpoints/${slug}/events?${params}`);
+};
+
+export const listReplays = (slug: string, eventId: number) =>
+  api<ReplayResult[]>(`/api/endpoints/${slug}/events/${eventId}/replays`);
 
 export const getEndpoint = (slug: string) => api<Endpoint>(`/api/endpoints/${slug}`);
 
@@ -92,3 +101,12 @@ function validationMessage(item: { loc?: (string | number)[]; msg?: string }): s
   const field = item.loc?.filter((p) => p !== "body").join(".");
   return field ? `${field}: ${item.msg}` : (item.msg ?? "Invalid request");
 }
+
+export const getResponseConfig = (slug: string) =>
+  api<ResponseConfig>(`/api/endpoints/${slug}/response`);
+
+export const saveResponseConfig = (slug: string, cfg: ResponseConfig) =>
+  api<ResponseConfig>(`/api/endpoints/${slug}/response`, {
+    method: "PUT",
+    body: JSON.stringify(cfg),
+  });

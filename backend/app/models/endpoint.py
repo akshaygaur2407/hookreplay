@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -30,6 +30,12 @@ class Endpoint(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, default=default_expiry)
 
+    response_status: Mapped[int] = mapped_column(Integer, default=200, server_default="200")
+    response_content_type: Mapped[str] = mapped_column(
+        String(50), default="application/json", server_default="application/json"
+    )
+    response_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response_delay_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     events = relationship(
         "Event",
         back_populates="endpoint",
