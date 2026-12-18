@@ -1,11 +1,11 @@
 """Send signed test webhooks to a HookReplay capture URL."""
 
 import argparse
+import base64
 import hashlib
 import hmac
 import json
 import time
-import base64
 import urllib.error
 import urllib.request
 
@@ -48,7 +48,7 @@ def sign(provider: str, secret: str, body: bytes, ts: int) -> dict:
         return {"x-webhook-signature": digest, "x-webhook-timestamp": str(ts_ms)}
     if provider == "acme":
         # a made-up scheme for the Custom mode: sha1=<hex> over "<timestamp>:<body>"
-        digest = hmac.new(key, f"{ts}:".encode() + body, hashlib.sha1).hexdigest()  # noqa: S324
+        digest = hmac.new(key, f"{ts}:".encode() + body, hashlib.sha1).hexdigest()
         return {"X-Acme-Signature": f"sha1={digest}", "X-Acme-Timestamp": str(ts)}
 
     signed = f"{ts}.".encode() + body  # stripe
