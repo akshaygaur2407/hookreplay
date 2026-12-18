@@ -107,7 +107,7 @@ async def issue_otp(db: AsyncSession, user: User, purpose: Purpose = "login") ->
 
     try:
         await send_otp_email(user.email, code, purpose)
-    except Exception:
+    except Exception:  # noqa: BLE001
         raise HTTPException(502, "Could not send verification email")
 
 
