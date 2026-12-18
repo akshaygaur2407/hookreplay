@@ -1,11 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
   PROVIDERS,
+  customProvider,
   detectProvider,
   verifySignature,
+  type CustomConfig,
   type Provider,
   type VerifyResult,
 } from "./signatures";
+
+async function hmacB64(secret: string, data: string, hash = "SHA-256"): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash },
+    false,
+    ["sign"],
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
+  return btoa(String.fromCharCode(...sig));
+}
+
 
 const enc = new TextEncoder();
 const TS = 1_800_000_000; // a fixed Stripe timestamp, in seconds
@@ -260,5 +275,235 @@ describe("provider detection", () => {
     });
     expect(wrong.status).toBe("no-signature");
     expect(wrong.findings[0].detail).toContain("GitHub");
+  });
+});
+
+describe("Shopify", () => {
+  const secret = "shpss_secret";
+  const body = '{"id":820982911946154500,"email":"jon@example.com"}';
+
+  it("accepts a base64 HMAC of the raw body", async () => {
+    const sig = await hmacB64(secret, body);
+    const r = await run(PROVIDERS.shopify, {
+      headers: [["X-Shopify-Hmac-Sha256", sig]],
+      body,
+      secret,
+    });
+    expect(r.status).toBe("valid");
+  });
+
+  it("rejects a tampered body", async () => {
+    const sig = await hmacB64(secret, body);
+    const r = await run(PROVIDERS.shopify, {
+      headers: [["X-Shopify-Hmac-Sha256", sig]],
+      body: body.replace("jon", "eve"),
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+    expect(titles(r)).toContain("Signature does not match");
+  });
+
+  it("warns when the signature is hex instead of base64", async () => {
+    const sig = await hmacHex(secret, body);
+    const r = await run(PROVIDERS.shopify, {
+      headers: [["X-Shopify-Hmac-Sha256", sig]],
+      body,
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+    expect(titles(r).join(" ")).toContain("hex-encoded");
+  });
+});
+
+describe("Slack", () => {
+  const secret = "test-secret";
+  const body = "token=abc&team_id=T1&text=hello";
+
+  async function slackHeaders(ts: number, signedBody = body, key = secret): Promise<[string, string][]> {
+    const sig = await hmacHex(key, `v0:${ts}:${signedBody}`);
+    return [
+      ["X-Slack-Signature", `v0=${sig}`],
+      ["X-Slack-Request-Timestamp", String(ts)],
+    ];
+  }
+
+  it("accepts v0:timestamp:body", async () => {
+    const r = await run(PROVIDERS.slack, { headers: await slackHeaders(TS), body, secret });
+    expect(r.status).toBe("valid");
+    expect(titles(r)).toContain("Timestamp was within tolerance when it arrived");
+  });
+
+  it("flags a stale timestamp", async () => {
+    const r = await run(PROVIDERS.slack, { headers: await slackHeaders(TS - 3600), body, secret });
+    expect(r.status).toBe("valid");
+    expect(titles(r).join(" ")).toMatch(/old when it arrived/);
+  });
+
+  it("rejects a body that changed after signing", async () => {
+    const r = await run(PROVIDERS.slack, {
+      headers: await slackHeaders(TS, body),
+      body: `${body}&extra=1`,
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+  });
+
+  it("explains a missing timestamp header", async () => {
+    const sig = await hmacHex(secret, `v0:${TS}:${body}`);
+    const r = await run(PROVIDERS.slack, {
+      headers: [["X-Slack-Signature", `v0=${sig}`]],
+      body,
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+    expect(r.findings[0].detail).toContain("X-Slack-Request-Timestamp");
+  });
+});
+
+describe("Cashfree", () => {
+  const secret = "cf_client_secret";
+  const body = '{"data":{"order":{"order_id":"o1"}},"type":"PAYMENT_SUCCESS_WEBHOOK"}';
+  const tsMs = String(TS * 1000 + 78);
+
+  it("accepts a base64 HMAC of timestamp + body, header names in any case", async () => {
+    const sig = await hmacB64(secret, tsMs + body);
+    const r = await run(PROVIDERS.cashfree, {
+      headers: [
+        ["X-Webhook-Signature", sig],
+        ["X-Webhook-Timestamp", tsMs],
+      ],
+      body,
+      secret,
+    });
+    expect(r.status).toBe("valid");
+  });
+
+  it("does not accept a dot between timestamp and body", async () => {
+    const sig = await hmacB64(secret, `${tsMs}.${body}`);
+    const r = await run(PROVIDERS.cashfree, {
+      headers: [
+        ["x-webhook-signature", sig],
+        ["x-webhook-timestamp", tsMs],
+      ],
+      body,
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+  });
+
+  it("rejects the wrong secret", async () => {
+    const sig = await hmacB64("another_secret", tsMs + body);
+    const r = await run(PROVIDERS.cashfree, {
+      headers: [
+        ["x-webhook-signature", sig],
+        ["x-webhook-timestamp", tsMs],
+      ],
+      body,
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+    expect(titles(r)).toContain("Signature does not match");
+  });
+
+  it("explains a missing timestamp header", async () => {
+    const sig = await hmacB64(secret, tsMs + body);
+    const r = await run(PROVIDERS.cashfree, {
+      headers: [["x-webhook-signature", sig]],
+      body,
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+    expect(r.findings[0].detail).toContain("x-webhook-timestamp");
+  });
+});
+
+describe("Custom HMAC mode", () => {
+  const secret = "acme_secret";
+  const body = '{"order":42}';
+  const cfg: CustomConfig = {
+    header: "X-Acme-Signature",
+    prefix: "sha1=",
+    algo: "SHA-1",
+    encoding: "hex",
+    timestampHeader: "X-Acme-Timestamp",
+    separator: ":",
+  };
+
+  async function acmeHeaders(): Promise<[string, string][]> {
+    const sig = await hmacHex(secret, `${TS}:${body}`, "SHA-1");
+    return [
+      ["X-Acme-Signature", `sha1=${sig}`],
+      ["X-Acme-Timestamp", String(TS)],
+    ];
+  }
+
+  it("verifies prefix, hash, separator and timestamp as configured", async () => {
+    const r = await run(customProvider(cfg), { headers: await acmeHeaders(), body, secret });
+    expect(r.status).toBe("valid");
+  });
+
+  it("verifies a body-only scheme when no timestamp header is set", async () => {
+    const sig = await hmacHex(secret, body);
+    const r = await run(
+      customProvider({ ...cfg, prefix: "", algo: "SHA-256", timestampHeader: "", separator: "" }),
+      { headers: [["X-Acme-Signature", sig]], body, secret },
+    );
+    expect(r.status).toBe("valid");
+  });
+
+  it("reports a header that does not start with the prefix", async () => {
+    const r = await run(customProvider({ ...cfg, prefix: "v9=" }), {
+      headers: await acmeHeaders(),
+      body,
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+    expect(titles(r)).toContain("Signature header is malformed");
+  });
+
+  it("names a wrong separator by failing the match", async () => {
+    const r = await run(customProvider({ ...cfg, separator: "." }), {
+      headers: await acmeHeaders(),
+      body,
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+  });
+
+  it("names the right hash when the wrong one was selected", async () => {
+    const r = await run(customProvider({ ...cfg, algo: "SHA-256" }), {
+      headers: await acmeHeaders(),
+      body,
+      secret,
+    });
+    expect(r.status).toBe("invalid");
+    expect(titles(r).join(" ")).toContain("HMAC-SHA-1");
+  });
+
+  it("names a wrong encoding selection", async () => {
+    const sig = await hmacB64(secret, body);
+    const r = await run(
+      customProvider({ ...cfg, prefix: "", algo: "SHA-256", timestampHeader: "", separator: "", encoding: "hex" }),
+      { headers: [["X-Acme-Signature", sig]], body, secret },
+    );
+    expect(r.status).toBe("invalid");
+    expect(titles(r).join(" ")).toContain("base64-encoded");
+  });
+
+  it("says when the configured header is not on the request", async () => {
+    const r = await run(customProvider({ ...cfg, header: "X-Other" }), {
+      headers: await acmeHeaders(),
+      body,
+      secret,
+    });
+    expect(r.status).toBe("no-signature");
+  });
+});
+
+describe("detecting the new providers", () => {
+  it("finds Shopify, Slack and Cashfree by their headers", () => {
+    expect(detectProvider([["x-shopify-hmac-sha256", "x"]])).toBe("shopify");
+    expect(detectProvider([["X-Slack-Signature", "x"]])).toBe("slack");
+    expect(detectProvider([["X-Webhook-Signature", "x"]])).toBe("cashfree");
   });
 });

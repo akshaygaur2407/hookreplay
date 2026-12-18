@@ -1,6 +1,7 @@
 export type Algo = "SHA-1" | "SHA-256" | "SHA-512";
 export type Encoding = "hex" | "base64";
-export type ProviderId = "razorpay" | "stripe" | "github";
+export type ProviderId = "razorpay" | "stripe" | "github" | "shopify" | "slack" | "cashfree";
+export type Separator = "" | "." | ":" | "\n";
 
 export type Level = "ok" | "warn" | "error" | "info";
 export type Finding = { level: Level; title: string; detail?: string };
@@ -13,18 +14,21 @@ export type VerifyResult = {
   expected?: string;
 };
 
-type Extracted = { signatures: string[]; timestamp?: number } | { error: string };
+/** raw is the header text exactly as signed; seconds is the same moment, normalised. */
+export type SignedTimestamp = { raw: string; seconds: number };
+
+type Extracted = { signatures: string[]; timestamp?: SignedTimestamp } | { error: string };
 
 export type Provider = {
-  id: ProviderId;
+  id: string;
   label: string;
   header: string;
   algo: Algo;
   encoding: Encoding;
   secretHint: string;
   toleranceSeconds?: number;
-  extract: (headerValue: string) => Extracted;
-  signedPayload: (body: Uint8Array, timestamp?: number) => Uint8Array;
+  extract: (headers: [string, string][]) => Extracted;
+  signedPayload: (body: Uint8Array, timestamp?: SignedTimestamp) => Uint8Array;
 };
 
 export type VerifyInput = {
@@ -34,6 +38,24 @@ export type VerifyInput = {
   secret: string;
   receivedAt: number; // ms, when HookReplay captured it
   now: number; // ms
+};
+
+export interface CustomConfig {
+  header: string; // header that carries the signature
+  prefix: string; // stripped from the header value first, e.g. "sha256="
+  algo: Algo;
+  encoding: Encoding;
+  timestampHeader: string; // empty: the signature covers only the body
+  separator: Separator; // between the timestamp and the body
+}
+
+export const DEFAULT_CUSTOM: CustomConfig = {
+  header: "",
+  prefix: "",
+  algo: "SHA-256",
+  encoding: "hex",
+  timestampHeader: "",
+  separator: "",
 };
 
 const encoder = new TextEncoder();
@@ -84,6 +106,41 @@ function fmtDuration(s: number) {
   return `${Math.round(s / 86400)} days`;
 }
 
+/* ---------- header helpers ---------- */
+
+export function findHeader(headers: [string, string][], name: string) {
+  const lower = name.toLowerCase();
+  return headers.find(([k]) => k.toLowerCase() === lower)?.[1];
+}
+
+function parseTimestamp(
+  raw: string | undefined,
+  name: string,
+): { ts: SignedTimestamp } | { error: string } {
+  if (raw === undefined) return { error: `Missing ${name} header.` };
+  const value = raw.trim();
+  const n = Number(value);
+  if (value === "" || !Number.isFinite(n)) {
+    return { error: `${name} should be a number, but it is "${raw}".` };
+  }
+  // 13-digit values are milliseconds (Cashfree), 10-digit values are seconds
+  return { ts: { raw: value, seconds: n > 1e11 ? n / 1000 : n } };
+}
+
+/** One signature header, optionally with a fixed prefix such as "sha256=". */
+function simpleExtract(headerName: string, prefix = ""): Provider["extract"] {
+  return (headers) => {
+    const raw = findHeader(headers, headerName);
+    if (raw === undefined) return { error: `Missing ${headerName} header.` };
+    const value = raw.trim();
+    if (!prefix) return { signatures: [value] };
+    if (!value.startsWith(prefix)) {
+      return { error: `Expected the format "${prefix}<signature>".` };
+    }
+    return { signatures: [value.slice(prefix.length)] };
+  };
+}
+
 /* ---------- providers ---------- */
 
 export const PROVIDERS: Record<ProviderId, Provider> = {
@@ -95,7 +152,7 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     encoding: "hex",
     secretHint:
       "Use the webhook secret you typed when creating the webhook (Dashboard → Settings → Webhooks). It is not your API key secret, and the two are easy to mix up.",
-    extract: (value) => ({ signatures: [value.trim()] }),
+    extract: simpleExtract("X-Razorpay-Signature"),
     signedPayload: (body) => body,
   },
 
@@ -108,26 +165,29 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     toleranceSeconds: 300,
     secretHint:
       'Use the endpoint signing secret (starts with "whsec_"), not an API key. The secret printed by "stripe listen" is different from the Dashboard secret for the same URL.',
-    extract: (value) => {
-      let timestamp: number | undefined;
+    extract: (headers) => {
+      const value = findHeader(headers, "Stripe-Signature");
+      if (value === undefined) return { error: "Missing Stripe-Signature header." };
+
+      let raw: string | undefined;
       const signatures: string[] = [];
       for (const part of value.split(",")) {
         const i = part.indexOf("=");
         if (i < 0) continue;
         const k = part.slice(0, i).trim();
         const v = part.slice(i + 1).trim();
-        if (k === "t") timestamp = Number(v);
+        if (k === "t") raw = v;
         else if (k === "v1") signatures.push(v);
       }
-      if (timestamp === undefined || Number.isNaN(timestamp)) {
+      if (raw === undefined || raw === "" || Number.isNaN(Number(raw))) {
         return { error: "No t= timestamp found. Expected: t=1700000000,v1=<hex>" };
       }
       if (signatures.length === 0) {
         return { error: "No v1= signature found (only older schemes such as v0 are present)." };
       }
-      return { signatures, timestamp };
+      return { signatures, timestamp: { raw, seconds: Number(raw) } };
     },
-    signedPayload: (body, ts) => concat(encoder.encode(`${ts}.`), body),
+    signedPayload: (body, ts) => concat(encoder.encode(`${ts?.raw ?? ""}.`), body),
   },
 
   github: {
@@ -138,31 +198,108 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     encoding: "hex",
     secretHint:
       "Use exactly the Secret entered in the repository (or organization) webhook settings.",
-    extract: (value) => {
-      const v = value.trim();
-      if (!v.startsWith("sha256=")) {
-        return { error: 'Expected the format "sha256=<hex>".' };
-      }
-      return { signatures: [v.slice("sha256=".length)] };
-    },
+    extract: simpleExtract("X-Hub-Signature-256", "sha256="),
     signedPayload: (body) => body,
+  },
+
+  shopify: {
+    id: "shopify",
+    label: "Shopify",
+    header: "X-Shopify-Hmac-Sha256",
+    algo: "SHA-256",
+    encoding: "base64",
+    secretHint:
+      "Use the app's client secret (apps) or the signing secret shown under Settings → Notifications → Webhooks (store-created webhooks). The signature is base64, not hex.",
+    extract: simpleExtract("X-Shopify-Hmac-Sha256"),
+    signedPayload: (body) => body,
+  },
+
+  slack: {
+    id: "slack",
+    label: "Slack",
+    header: "X-Slack-Signature",
+    algo: "SHA-256",
+    encoding: "hex",
+    toleranceSeconds: 300,
+    secretHint:
+      "Use your app's Signing Secret (Basic Information → App Credentials). It is not the bot token or the client secret.",
+    extract: (headers) => {
+      const sig = findHeader(headers, "X-Slack-Signature");
+      if (sig === undefined) return { error: "Missing X-Slack-Signature header." };
+      const value = sig.trim();
+      if (!value.startsWith("v0=")) return { error: 'Expected the format "v0=<hex>".' };
+
+      const t = parseTimestamp(
+        findHeader(headers, "X-Slack-Request-Timestamp"),
+        "X-Slack-Request-Timestamp",
+      );
+      if ("error" in t) return t;
+      return { signatures: [value.slice("v0=".length)], timestamp: t.ts };
+    },
+    signedPayload: (body, ts) => concat(encoder.encode(`v0:${ts?.raw ?? ""}:`), body),
+  },
+
+  cashfree: {
+    id: "cashfree",
+    label: "Cashfree",
+    header: "x-webhook-signature",
+    algo: "SHA-256",
+    encoding: "base64",
+    secretHint:
+      "Use the secret key for the same environment (sandbox or production) that sent the webhook: the client secret for Payment Gateway webhooks. Sandbox and production secrets differ. The signature is base64, not hex.",
+    extract: (headers) => {
+      const sig = findHeader(headers, "x-webhook-signature");
+      if (sig === undefined) return { error: "Missing x-webhook-signature header." };
+      const t = parseTimestamp(findHeader(headers, "x-webhook-timestamp"), "x-webhook-timestamp");
+      if ("error" in t) return t;
+      return { signatures: [sig.trim()], timestamp: t.ts };
+    },
+    // the timestamp and the raw body are joined directly, with nothing between them
+    signedPayload: (body, ts) => concat(encoder.encode(ts?.raw ?? ""), body),
   },
 };
 
-export const PROVIDER_LIST = Object.values(PROVIDERS);
-
-/* ---------- header helpers ---------- */
-
-export function findHeader(headers: [string, string][], name: string) {
-  const lower = name.toLowerCase();
-  return headers.find(([k]) => k.toLowerCase() === lower)?.[1];
-}
+export const PROVIDER_LIST: Provider[] = Object.values(PROVIDERS);
 
 export function detectProvider(headers: [string, string][]): ProviderId | null {
-  for (const p of PROVIDER_LIST) {
-    if (findHeader(headers, p.header) !== undefined) return p.id;
+  for (const id of Object.keys(PROVIDERS) as ProviderId[]) {
+    if (findHeader(headers, PROVIDERS[id].header) !== undefined) return id;
   }
   return null;
+}
+
+/** A provider described by the user, for senders that are not built in. */
+export function customProvider(cfg: CustomConfig): Provider {
+  const header = cfg.header.trim();
+  const tsHeader = cfg.timestampHeader.trim();
+
+  return {
+    id: "custom",
+    label: "Custom",
+    header,
+    algo: cfg.algo,
+    encoding: cfg.encoding,
+    secretHint: "Use the exact secret the sender was configured with.",
+    extract: (headers) => {
+      const raw = findHeader(headers, header);
+      if (raw === undefined) return { error: `Missing ${header} header.` };
+
+      let value = raw.trim();
+      if (cfg.prefix) {
+        if (!value.startsWith(cfg.prefix)) {
+          return { error: `The header value should start with "${cfg.prefix}".` };
+        }
+        value = value.slice(cfg.prefix.length);
+      }
+      if (!tsHeader) return { signatures: [value] };
+
+      const t = parseTimestamp(findHeader(headers, tsHeader), tsHeader);
+      if ("error" in t) return t;
+      return { signatures: [value], timestamp: t.ts };
+    },
+    signedPayload: (body, ts) =>
+      ts ? concat(encoder.encode(ts.raw + cfg.separator), body) : body,
+  };
 }
 
 /* ---------- diagnostic variants ---------- */
@@ -276,15 +413,15 @@ function reserializationFinding(body: Uint8Array): Finding | null {
 
 function timestampFindings(
   provider: Provider,
-  ts: number | undefined,
+  seconds: number | undefined,
   receivedAtMs: number,
   nowMs: number,
 ): Finding[] {
-  if (ts === undefined || provider.toleranceSeconds === undefined) return [];
+  if (seconds === undefined || provider.toleranceSeconds === undefined) return [];
   const tol = provider.toleranceSeconds;
   const out: Finding[] = [];
 
-  const skew = Math.round(receivedAtMs / 1000 - ts);
+  const skew = Math.round(receivedAtMs / 1000 - seconds);
   const fresh = Math.abs(skew) <= tol;
 
   if (fresh) {
@@ -297,7 +434,7 @@ function timestampFindings(
     });
   }
 
-  const age = Math.round(nowMs / 1000 - ts);
+  const age = Math.round(nowMs / 1000 - seconds);
   if (fresh && age > tol) {
     out.push({
       level: "info",
@@ -309,22 +446,41 @@ function timestampFindings(
 }
 
 const HEX_LENGTH: Record<Algo, number> = { "SHA-1": 40, "SHA-256": 64, "SHA-512": 128 };
+const BASE64_LENGTH: Record<Algo, number> = { "SHA-1": 28, "SHA-256": 44, "SHA-512": 88 };
 
 function formatHint(provider: Provider, sig: string): Finding | null {
-  if (provider.encoding !== "hex") return null;
-  if (!/^[0-9a-f]+$/i.test(sig)) {
+  if (provider.encoding === "hex") {
+    if (!/^[0-9a-f]+$/i.test(sig)) {
+      return {
+        level: "warn",
+        title: "The received signature isn't hex",
+        detail: `${provider.label} signatures are expected as hex. This one looks like another encoding (base64?), so the sender may not be ${provider.label}.`,
+      };
+    }
+    const want = HEX_LENGTH[provider.algo];
+    if (sig.length !== want) {
+      return {
+        level: "warn",
+        title: `The received signature is ${sig.length} hex characters, expected ${want}`,
+        detail: `HMAC-${provider.algo} in hex is ${want} characters. A different length suggests a different algorithm or a truncated header.`,
+      };
+    }
+    return null;
+  }
+
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(sig)) {
     return {
       level: "warn",
-      title: "The received signature isn't hex",
-      detail: `${provider.label} signatures are hex-encoded. This one looks like another encoding (base64?), so the sender may not be ${provider.label}.`,
+      title: "The received signature isn't base64",
+      detail: `${provider.label} signatures are expected as base64. This one looks like another encoding (hex?), so the sender may not be ${provider.label}.`,
     };
   }
-  const want = HEX_LENGTH[provider.algo];
+  const want = BASE64_LENGTH[provider.algo];
   if (sig.length !== want) {
     return {
       level: "warn",
-      title: `The received signature is ${sig.length} hex characters, expected ${want}`,
-      detail: `HMAC-${provider.algo} in hex is ${want} characters. A different length suggests a different algorithm or a truncated header.`,
+      title: `The received signature is ${sig.length} base64 characters, expected ${want}`,
+      detail: `HMAC-${provider.algo} in base64 is ${want} characters. A different length suggests a different algorithm or a truncated header.`,
     };
   }
   return null;
@@ -357,7 +513,7 @@ export async function verifySignature(input: VerifyInput): Promise<VerifyResult>
     };
   }
 
-  const parsed = provider.extract(raw);
+  const parsed = provider.extract(headers);
   if ("error" in parsed) {
     return {
       status: "invalid",
@@ -369,7 +525,7 @@ export async function verifySignature(input: VerifyInput): Promise<VerifyResult>
   }
 
   const received = parsed.signatures;
-  const tsFindings = timestampFindings(provider, parsed.timestamp, receivedAt, now);
+  const tsFindings = timestampFindings(provider, parsed.timestamp?.seconds, receivedAt, now);
 
   if (secret === "") {
     return { status: "needs-secret", findings: tsFindings, received: received[0] };
@@ -417,8 +573,14 @@ export async function verifySignature(input: VerifyInput): Promise<VerifyResult>
       if (enc !== provider.encoding) {
         findings.push({
           level: "error",
-          title: `The signature is ${enc}-encoded, but ${provider.label} documents ${provider.encoding}`,
-          detail: "The HMAC itself is correct; only the encoding of the header differs from the docs.",
+          title:
+            provider.id === "custom"
+              ? `The signature is ${enc}-encoded, but you selected ${provider.encoding}`
+              : `The signature is ${enc}-encoded, but ${provider.label} documents ${provider.encoding}`,
+          detail:
+            provider.id === "custom"
+              ? "The HMAC itself is correct; only the encoding differs from your selection. Change the encoding setting."
+              : "The HMAC itself is correct; only the encoding of the header differs from the docs.",
         });
       }
       findings.push(...tsFindings);
@@ -438,7 +600,10 @@ export async function verifySignature(input: VerifyInput): Promise<VerifyResult>
           {
             level: "error",
             title: `The signature was computed with HMAC-${algo}, not HMAC-${provider.algo}`,
-            detail: "Your secret and body are right. The sender is using a different hash algorithm than the one documented.",
+            detail:
+              provider.id === "custom"
+                ? "Your secret and body are right. Change the hash setting to match."
+                : "Your secret and body are right. The sender is using a different hash algorithm than the one documented.",
           },
           ...tsFindings,
         ],

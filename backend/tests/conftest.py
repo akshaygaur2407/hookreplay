@@ -57,7 +57,7 @@ def outbox(monkeypatch):
     """Captures the verification codes the app would have emailed, keyed by address."""
     sent: dict[str, str] = {}
 
-    async def fake_send(to: str, code: str) -> None:
+    async def fake_send(to: str, code: str, purpose: str = "login") -> None:
         sent[to] = code
 
     monkeypatch.setattr("app.routers.auth.send_otp_email", fake_send)
