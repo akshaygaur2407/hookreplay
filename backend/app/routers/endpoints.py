@@ -1,16 +1,18 @@
 import asyncio
 import json
 import os
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 from sqlalchemy import Text, cast, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import config
 from app.database import SessionLocal, get_db
 from app.models import ChaosAttempt, ChaosRun, Endpoint, Event, Replay, User
+from app.models.endpoint import utcnow
 from app.services import chaos
 from app.services.broadcaster import broadcaster
 from app.services.deps import get_current_user
@@ -27,6 +29,10 @@ router = APIRouter(prefix="/api")
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
 MAX_ENDPOINTS_PER_USER = 50
+EXTEND_BY = timedelta(hours=24)
+MAX_LIFETIME = timedelta(days=7)  # an endpoint can never live longer than this from now
+MIN_EXTENSION = timedelta(minutes=1)  # smaller gains mean it is already at the maximum
+MAX_NAME_LENGTH = 60
 
 
 # ---------------------------------------------------------------------------
@@ -44,6 +50,18 @@ def serialize_replay(r: Replay) -> dict:
         "created_at": r.created_at.isoformat() + "Z",
     }
 
+class EndpointUpdate(BaseModel):
+    name: str | None = Field(None, max_length=MAX_NAME_LENGTH)
+
+    @field_validator("name")
+    @classmethod
+    def tidy_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        tidy = " ".join(value.split())  # trims, and collapses spaces, tabs and newlines
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in tidy):
+            raise ValueError("The name can't contain control characters")
+        return tidy or None  # blank clears the name
 
 @router.post("/endpoints", status_code=201)
 async def create_endpoint(
@@ -129,6 +147,46 @@ async def get_endpoint(
 
 
 METHOD_PATTERN = "^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)$"
+
+@router.patch("/endpoints/{slug}")
+async def update_endpoint(
+    slug: str,
+    payload: EndpointUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"endpoint-update:{user.id}", 60, 60, "You're changing settings too quickly.")
+    endpoint = await get_owned_endpoint(db, slug, user)
+
+    endpoint.name = payload.name  # an empty body or a null name clears it
+    await db.commit()
+    return serialize_endpoint(endpoint)
+
+
+@router.post("/endpoints/{slug}/extend")
+async def extend_endpoint(
+    slug: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"extend:{user.id}", 30, 3600, "You're extending endpoints too quickly.")
+    endpoint = await get_owned_endpoint(db, slug, user)
+
+    now = utcnow()
+    # from the current expiry, or from now when it has already expired
+    wanted = max(endpoint.expires_at, now) + EXTEND_BY
+    new_expiry = min(wanted, now + MAX_LIFETIME)
+
+    if new_expiry - endpoint.expires_at < MIN_EXTENSION:
+        raise HTTPException(
+            409,
+            "This endpoint is already at the longest lifetime, 7 days from now. "
+            "Try again tomorrow.",
+        )
+
+    endpoint.expires_at = new_expiry
+    await db.commit()
+    return serialize_endpoint(endpoint)
 
 
 def event_conditions(endpoint_id: int, q: str | None, method: str | None) -> list:
@@ -330,6 +388,7 @@ def serialize_endpoint(endpoint: Endpoint) -> dict:
     return {
         "id": endpoint.id,
         "slug": endpoint.slug,
+        "name": endpoint.name,
         "url": f"{PUBLIC_BASE_URL}/h/{endpoint.slug}",
         "expires_at": endpoint.expires_at.isoformat() + "Z",
     }

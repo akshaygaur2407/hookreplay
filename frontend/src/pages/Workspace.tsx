@@ -21,6 +21,9 @@ import { EventDetail } from "../components/EventDetail";
 import { EventList } from "../components/EventList";
 import { Logo } from "../components/Logo";
 import { Tooltip } from "../components/Tooltip";
+import { EndpointTitle } from "../components/EndpointTitle";
+import { ExtendButton } from "../components/ExtendButton";
+import { endpointLabel } from "../lib/endpointLabel";
 import { useAuth } from "../hooks/useAuth";
 import { useEvents } from "../hooks/useEvents";
 import { useNow } from "../hooks/useNow";
@@ -29,6 +32,7 @@ import type { Endpoint, Page, ReplayResult } from "../lib/types";
 import { ResponseDialog } from "../components/ResponseDialog";
 import { createEndpoint, deleteEndpoint, getEndpoint, listEndpoints, listReplays } from "../lib/api";
 import { isFiltering, type EventFilters } from "../lib/filters";
+
 
 // keep in sync with MAX_EVENTS_PER_ENDPOINT in backend/app/services/retention.py
 const MAX_KEPT_REQUESTS = 500;
@@ -128,9 +132,11 @@ const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 function EndpointView({
   endpoint,
   onRemove,
+  onChange,
 }: {
   endpoint: Endpoint;
   onRemove: () => void;
+  onChange: (ep: Endpoint) => void;
 }) {
   const [search, setSearch] = useState("");
   const [method, setMethod] = useState("");
@@ -226,6 +232,9 @@ function EndpointView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="border-b border-line px-6 py-4">
+        <div className="mb-3">
+          <EndpointTitle endpoint={endpoint} onChange={onChange} />
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           {/* capture URL */}
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
@@ -260,8 +269,8 @@ function EndpointView({
                 align="end"
                 content={
                   exp.expired
-                    ? "This endpoint has expired. New requests sent to its URL are rejected with a 410 response. Create a new endpoint to keep receiving webhooks. Captured requests stay visible for 7 more days, then the endpoint is deleted."
-                    : "Each capture URL stops accepting requests 24 hours after it is created. After that, anything sent to it is rejected with a 410 response. Captured requests stay visible for 7 more days, then the endpoint is deleted."
+                    ? "This endpoint has expired. New requests sent to its URL are rejected with a 410 response. Extend it to start accepting requests again. Captured requests stay visible for 7 more days, then the endpoint is deleted."
+                    : "Each capture URL stops accepting requests when this time passes. After that, anything sent to it is rejected with a 410 response. You can extend it by 24 hours at a time, up to 7 days from now. Captured requests stay visible for 7 more days after it expires, then the endpoint is deleted."
                 }
               >
                 <span
@@ -273,7 +282,7 @@ function EndpointView({
                 </span>
               </Tooltip>
             )}
-
+            <ExtendButton endpoint={endpoint} onChange={onChange} />
             <button
               type="button"
               onClick={() => setResponseOpen(true)}
@@ -449,7 +458,7 @@ export default function Workspace() {
   const [listError, setListError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-
+  const pendingEndpoint = endpoints.find((e) => e.slug === pendingDelete);
   // Paging cursor = the oldest id fetched through list pages. Kept apart from the
   // array on purpose: a deep-linked old endpoint also lives in the array and
   // must not move the cursor, or "load more" would skip everything in between.
@@ -541,6 +550,9 @@ export default function Workspace() {
       setCreating(false);
     }
   }
+  function updateEndpoint(updated: Endpoint) {
+    setEndpoints((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+  }
 
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -628,7 +640,7 @@ export default function Workspace() {
                         }`}
                     >
                       <span className="block truncate font-mono text-sm">
-                        {ep.slug.slice(0, 12)}
+                        {endpointLabel(ep)}
                       </span>
                       <span
                         className={`text-xs ${exp?.expired ? "text-bad" : "text-muted"}`}
@@ -748,6 +760,7 @@ export default function Workspace() {
               key={active.slug}
               endpoint={active}
               onRemove={() => askDelete(active.slug)}
+              onChange={updateEndpoint}
             />
           ) : (
             <NoEndpoint
@@ -762,7 +775,7 @@ export default function Workspace() {
         open={pendingDelete !== null}
         title="Delete this endpoint?"
         description="This permanently deletes the capture URL and every request captured on it. Anything still sending to this URL will start getting 404 responses."
-        detail={pendingDelete ?? undefined}
+        detail={pendingEndpoint ? endpointLabel(pendingEndpoint) : (pendingDelete ?? undefined)}
         confirmLabel="Delete endpoint"
         busy={deleting}
         error={deleteError}

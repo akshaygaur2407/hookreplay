@@ -18,6 +18,7 @@ export interface Endpoint {
   id: number;
   slug: string;
   url: string;
+  name: string | null;
   expires_at: string | null;
 }
 
