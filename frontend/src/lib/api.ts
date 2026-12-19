@@ -1,4 +1,4 @@
-import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig } from "./types";
+import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig, Account  } from "./types";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -109,4 +109,21 @@ export const saveResponseConfig = (slug: string, cfg: ResponseConfig) =>
   api<ResponseConfig>(`/api/endpoints/${slug}/response`, {
     method: "PUT",
     body: JSON.stringify(cfg),
+  });
+
+export const getAccount = () => api<Account>("/api/auth/account");
+
+export const changePassword = (current_password: string, new_password: string) =>
+  api<{ changed: boolean; other_sessions_ended: number }>("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ current_password, new_password }),
+  });
+
+export const signOutEverywhere = () =>
+  api<{ ok: boolean }>("/api/auth/sign-out-everywhere", { method: "POST" });
+
+export const deleteAccount = (password: string) =>
+  api<{ deleted: boolean }>("/api/auth/delete-account", {
+    method: "POST",
+    body: JSON.stringify({ password }),
   });
