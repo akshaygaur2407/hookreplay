@@ -36,6 +36,8 @@ class Endpoint(Base):
     )
     response_body: Mapped[str | None] = mapped_column(Text, nullable=True)
     response_delay_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    fail_remaining: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    fail_status: Mapped[int] = mapped_column(Integer, default=500, server_default="500")
     events = relationship(
         "Event",
         back_populates="endpoint",

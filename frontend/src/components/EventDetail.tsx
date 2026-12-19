@@ -73,7 +73,7 @@ export function EventDetail({ slug, event, results, onResult }: Props) {
         <CurlButton slug={slug} event={event} />
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border border-line bg-panel p-4 lg:grid-cols-4">
+      <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border border-line bg-panel p-4 sm:grid-cols-3 lg:grid-cols-5">
         <Meta
           label="Received"
           value={new Date(event.received_at).toLocaleString(undefined, {
@@ -88,6 +88,19 @@ export function EventDetail({ slug, event, results, onResult }: Props) {
           value={event.body_size ? formatBytes(event.body_size) : "No body"}
         />
         <Meta label="Type" value={contentType ?? "None"} />
+        <Meta
+          label="We answered"
+          value={
+            event.response_status == null ? (
+              "Unknown"
+            ) : (
+              <span className={event.response_status >= 400 ? "text-bad" : "text-live"}>
+                {event.response_status}
+              </span>
+            )
+          }
+          sub={event.response_status == null ? "Captured before this was recorded" : undefined}
+        />
       </dl>
 
       <div role="tablist" className="mt-5 flex gap-1 border-b border-line">

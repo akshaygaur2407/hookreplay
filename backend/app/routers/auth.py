@@ -219,13 +219,15 @@ async def forgot_password(body: ForgotIn, db: AsyncSession = Depends(get_db)):
 
     user = await get_user_by_email(db, email)
     if user is not None and user.is_verified:
+        user_id = user.id
         try:
             await issue_otp(db, user, "reset")
-            await db.commit()
         except HTTPException as exc:
-            # cooldown, per-address limit or an email failure: say nothing different
-            await db.rollback()
-            log.info("reset code not sent for user %s: %s", user.id, exc.detail)
+            log.info(
+                "reset code not sent for user %s: %s",
+                user_id,
+                exc.detail,
+            )
 
     return {"sent": True}
 

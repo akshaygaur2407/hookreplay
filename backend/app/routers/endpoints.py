@@ -412,6 +412,8 @@ async def set_response_config(
     endpoint.response_content_type = payload.content_type
     endpoint.response_body = payload.body or None
     endpoint.response_delay_ms = payload.delay_ms
+    endpoint.fail_remaining = payload.fail_next
+    endpoint.fail_status = payload.fail_status
     await db.commit()
 
     return serialize_response_config(endpoint)

@@ -17,4 +17,5 @@ def serialize_event(e: Event) -> dict:
         # display only; the stored bytes are never modified
         "body_preview": e.body[:PREVIEW_BYTES].decode("utf-8", errors="replace"),
         "body_truncated": len(e.body) > PREVIEW_BYTES,
+        "response_status": e.response_status,
     }

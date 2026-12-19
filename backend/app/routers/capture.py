@@ -9,10 +9,10 @@ from app.database import get_db
 from app.models import Endpoint, Event
 from app.models.endpoint import utcnow
 from app.services.broadcaster import broadcaster
-from app.services.mock_response import build_response
 from app.services.ratelimit import client_ip, enforce
 from app.services.retention import prune_events
 from app.services.serializers import serialize_event
+from app.services.mock_response import build_response, consume_failure, planned_status
 
 router = APIRouter()
 
@@ -65,18 +65,18 @@ async def capture(
             return Response("Payload too large", status_code=413)
         chunks.append(chunk)
     body = b"".join(chunks)
+    failing = await consume_failure(db, endpoint)
 
     event = Event(
         endpoint_id=endpoint.id,
         method=request.method,
         path="/" + rest,
         query_string=request.url.query,
-        headers=[
-            [k.decode("latin-1"), v.decode("latin-1")] for k, v in request.headers.raw
-        ],
+        headers=[[k.decode("latin-1"), v.decode("latin-1")] for k, v in request.headers.raw],
         body=body,
         content_type=request.headers.get("content-type"),
         source_ip=client_ip(request),
+        response_status=planned_status(endpoint, failing),
     )
     db.add(event)
     await db.commit()
@@ -84,8 +84,7 @@ async def capture(
     broadcaster.publish(slug, serialize_event(event))
     await prune_events(db, endpoint.id)
 
-    # The request is already stored, so a sender that gives up during the delay loses nothing.
     if endpoint.response_delay_ms:
         await asyncio.sleep(endpoint.response_delay_ms / 1000)
 
-    return build_response(endpoint, event.id)
+    return build_response(endpoint, event.id, failing)

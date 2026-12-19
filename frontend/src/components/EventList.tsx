@@ -14,6 +14,7 @@ export function EventList({ events, selectedId, now, onSelect }: Props) {
     <ul className="divide-y divide-line">
       {events.map((ev) => {
         const active = ev.id === selectedId;
+        const failed = ev.response_status != null && ev.response_status >= 400;
         return (
           <li key={ev.id}>
             <button
@@ -33,7 +34,17 @@ export function EventList({ events, selectedId, now, onSelect }: Props) {
                 </span>
               </div>
               <div className="mt-1.5 flex items-center justify-between text-xs text-muted">
-                <span>{timeAgo(ev.received_at, now)}</span>
+                <span className="flex items-center gap-2">
+                  {timeAgo(ev.received_at, now)}
+                  {failed && (
+                    <span
+                      title={`We answered this request with ${ev.response_status}`}
+                      className="rounded bg-bad/15 px-1.5 py-0.5 font-mono text-[11px] font-medium text-bad"
+                    >
+                      {ev.response_status}
+                    </span>
+                  )}
+                </span>
                 <span>
                   {ev.body_size ? formatBytes(ev.body_size) : "No body"}
                 </span>
