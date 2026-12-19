@@ -48,8 +48,8 @@ async def register(client, sent) -> dict[str, str]:
     return cookie_headers(r)
 
 
-async def forgot(client, email=EMAIL):
-    return await client.post("/api/auth/forgot-password", json={"email": email})
+async def forgot(client, email=EMAIL, headers=None):
+    return await client.post("/api/auth/forgot-password", json={"email": email}, headers=headers)
 
 
 async def reset(client, otp: str, password: str = NEW, email: str = EMAIL):
@@ -207,11 +207,18 @@ async def test_new_password_rules(client, sent, password):
 async def test_reset_requests_are_limited_per_address(client, sent, monkeypatch):
     await register(client, sent)
     monkeypatch.setattr(config, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(config, "TRUSTED_PROXY_HOPS", 1)  # read the caller address from X-Forwarded-For
     monkeypatch.setattr(ratelimit, "limiter", MemoryRateLimiter())
 
-    codes = [(await forgot(client)).status_code for _ in range(6)]
-    assert codes == [200, 200, 200, 200, 200, 429]
+    # a different caller address per batch, so only the per-email limit is being tested
+    known = [
+        (await forgot(client, headers={"X-Forwarded-For": "203.0.113.1"})).status_code
+        for _ in range(6)
+    ]
+    assert known == [200, 200, 200, 200, 200, 429]
 
-    # the limit applies the same way to an address that has no account
-    other = [(await forgot(client, "ghost@example.com")).status_code for _ in range(6)]
-    assert other == [200, 200, 200, 200, 200, 429]
+    ghost = [
+        (await forgot(client, "ghost@example.com", headers={"X-Forwarded-For": "203.0.113.2"})).status_code
+        for _ in range(6)
+    ]
+    assert ghost == [200, 200, 200, 200, 200, 429]  # same behaviour for an address with no account
