@@ -13,8 +13,10 @@ import {
   Search,
   Settings,
   Webhook,
+  Download,
 } from "lucide-react";
 
+import { ExportDialog } from "../components/ExportDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CopyButton } from "../components/CopyButton";
 import { EventDetail } from "../components/EventDetail";
@@ -164,6 +166,7 @@ function EndpointView({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [replays, setReplays] = useState<Record<number, ReplayResult[]>>({});
   const [responseOpen, setResponseOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   // keep a valid selection: the newest request, or none when nothing matches
   useEffect(() => {
@@ -371,7 +374,19 @@ function EndpointView({
               </div>
             </div>
 
-            <p className="border-b border-line px-4 py-2.5 text-xs text-muted">{countText}</p>
+            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted">
+              <span>{countText}</span>
+              <button
+                type="button"
+                onClick={() => setExportOpen(true)}
+                disabled={events.length === 0}
+                title="Download these requests as a file"
+                className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 font-medium text-fg transition-colors hover:bg-raised disabled:opacity-50"
+              >
+                <Download size={13} />
+                Export
+              </button>
+            </div>
 
             {error && (
               <p role="alert" className="border-b border-line px-4 py-2.5 text-xs text-bad">
@@ -438,6 +453,17 @@ function EndpointView({
         open={responseOpen}
         onClose={() => setResponseOpen(false)}
       />
+      {exportOpen && (
+        <ExportDialog
+          slug={endpoint.slug}
+          endpointName={endpoint.name}
+          events={events}
+          selected={selected}
+          filtersActive={filtersActive}
+          hasMore={hasMore}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
     </div>
   );
 }
