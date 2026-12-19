@@ -9,12 +9,14 @@ import { ReplayPanel } from "./ReplayPanel";
 import { SignaturePanel } from "./SignaturePanel";
 import { ChaosPanel } from "./ChaosPanel";
 import { CurlButton } from "./CurlButton";
+import { ComparePanel } from "./ComparePanel";
 
-type Tab = "body" | "headers" | "signature" | "replay" | "chaos";
+type Tab = "body" | "headers" | "signature" | "replay" | "chaos" | "compare";
 
 interface Props {
   slug: string;
   event: HookEvent;
+  events: HookEvent[]; // every loaded request, for Compare
   results: ReplayResult[];
   onResult: (eventId: number, result: ReplayResult) => void;
 }
@@ -44,7 +46,7 @@ function Meta({
   );
 }
 
-export function EventDetail({ slug, event, results, onResult }: Props) {
+export function EventDetail({ slug, event, events, results, onResult }: Props) {
   const [tab, setTab] = useState<Tab>("body");
   const now = useNow(30000);
   const body = formatBody(event);
@@ -61,6 +63,7 @@ export function EventDetail({ slug, event, results, onResult }: Props) {
       label: results.length ? `Replay (${results.length})` : "Replay",
     },
     { id: "chaos", label: "Chaos" },
+    { id: "compare", label: "Compare" },
   ];
 
   return (
@@ -180,6 +183,7 @@ export function EventDetail({ slug, event, results, onResult }: Props) {
           />
         )}
         {tab === "chaos" && <ChaosPanel slug={slug} event={event} />}
+        {tab === "compare" && <ComparePanel slug={slug} event={event} events={events} />}
       </div>
     </div>
   );

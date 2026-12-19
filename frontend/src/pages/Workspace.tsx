@@ -237,20 +237,18 @@ function EndpointView({
           {/* status */}
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${
-                live
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${live
                   ? "border-live/30 bg-live/10 text-live"
                   : "border-warn/30 bg-warn/10 text-warn"
-              }`}
+                }`}
             >
               <span className="relative flex size-2">
                 {live && (
                   <span className="absolute inline-flex size-full animate-ping rounded-full bg-live opacity-60 motion-reduce:animate-none" />
                 )}
                 <span
-                  className={`relative inline-flex size-2 rounded-full ${
-                    live ? "bg-live" : "animate-pulse bg-warn motion-reduce:animate-none"
-                  }`}
+                  className={`relative inline-flex size-2 rounded-full ${live ? "bg-live" : "animate-pulse bg-warn motion-reduce:animate-none"
+                    }`}
                 />
               </span>
               {live ? "Live" : "Reconnecting…"}
@@ -416,6 +414,7 @@ function EndpointView({
                 key={selected.id}
                 slug={endpoint.slug}
                 event={selected}
+                events={events}
                 results={replays[selected.id] ?? []}
                 onResult={addResult}
               />
