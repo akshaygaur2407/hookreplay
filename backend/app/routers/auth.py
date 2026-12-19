@@ -110,6 +110,8 @@ async def issue_otp(db: AsyncSession, user: User, purpose: Purpose = "login") ->
     except Exception:  # noqa: BLE001
         raise HTTPException(502, "Could not send verification email")
 
+    await db.commit()
+
 
 async def consume_code(db: AsyncSession, user: User, code: str, purpose: Purpose) -> None:
     """Check a code of this purpose and mark it used. Raises on any problem."""
@@ -214,20 +216,16 @@ async def verify_otp(body: VerifyIn, response: Response, db: AsyncSession = Depe
 async def forgot_password(body: ForgotIn, db: AsyncSession = Depends(get_db)):
     """Always answers the same way, so it can't be used to find out who has an account."""
     email = body.email.lower()
-    # keyed on the address, not the account, so it behaves identically for unknown emails
     await enforce(f"forgot-email:{email}", 5, 3600, "Too many reset requests for this email.")
 
     user = await get_user_by_email(db, email)
     if user is not None and user.is_verified:
-        user_id = user.id
         try:
             await issue_otp(db, user, "reset")
+            await db.commit()  # without this line the code is emailed but never saved
         except HTTPException as exc:
-            log.info(
-                "reset code not sent for user %s: %s",
-                user_id,
-                exc.detail,
-            )
+            await db.rollback()
+            log.info("reset code not sent for user %s: %s", user.id, exc.detail)
 
     return {"sent": True}
 
