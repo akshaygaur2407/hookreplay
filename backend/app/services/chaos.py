@@ -371,6 +371,15 @@ def cancel_endpoint_runs(endpoint_id: int) -> None:
             active.task.cancel()
 
 
+async def cancel_user_runs(user_id: int) -> None:
+    """Stop every running chaos run of a user, and wait until each has finished its cleanup."""
+    tasks = [a.task for a in _active.values() if a.user_id == user_id]
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def mark_interrupted_runs() -> None:
     """On startup: anything still 'running' died with the previous process."""
     async with SessionLocal() as db:

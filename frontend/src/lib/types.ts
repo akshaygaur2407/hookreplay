@@ -86,3 +86,11 @@ export interface Page<T> {
   has_more: boolean;
   latest_id?: number; // events list only
 }
+
+export interface Account {
+  email: string;
+  created_at: string;
+  endpoints: number;
+  requests: number;
+  sessions: number;
+}

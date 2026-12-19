@@ -6,14 +6,23 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import config
 from app.database import get_db
-from app.models import AuthSession, OtpCode, User
+from app.models import (
+    AuthSession,
+    ChaosAttempt,
+    ChaosRun,
+    Endpoint,
+    Event,
+    OtpCode,
+    Replay,
+    User,
+)
 from app.models.endpoint import utcnow
-from app.services import security
+from app.services import chaos, security
 from app.services.deps import get_current_user
 from app.services.email import send_otp_email
 from app.services.ratelimit import enforce, limit_by_ip
@@ -54,6 +63,14 @@ class ResetIn(BaseModel):
     email: EmailStr
     otp: str = Field(pattern=r"^\d{6}$")
     new_password: str = Field(min_length=8, max_length=128)
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class DeleteAccountIn(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
 
 
 def user_payload(user: User) -> dict:
@@ -279,3 +296,108 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
         await db.commit()
     response.delete_cookie(config.COOKIE_NAME, path="/")
     return {"ok": True}
+
+
+async def check_password(user: User, password: str) -> bool:
+    return await asyncio.to_thread(security.verify_password, user.password_hash, password)
+
+
+@router.get("/account")
+async def get_account(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    owned = select(Endpoint.id).where(Endpoint.user_id == user.id)
+
+    endpoints = (
+        await db.execute(select(func.count()).select_from(Endpoint).where(Endpoint.user_id == user.id))
+    ).scalar_one()
+    requests = (
+        await db.execute(select(func.count()).select_from(Event).where(Event.endpoint_id.in_(owned)))
+    ).scalar_one()
+    sessions = (
+        await db.execute(
+            select(func.count())
+            .select_from(AuthSession)
+            .where(AuthSession.user_id == user.id, AuthSession.expires_at > utcnow())
+        )
+    ).scalar_one()
+
+    return {
+        "email": user.email,
+        "created_at": user.created_at.isoformat() + "Z",
+        "endpoints": endpoints,
+        "requests": requests,
+        "sessions": sessions,
+    }
+
+
+@router.post("/change-password")
+async def change_password(
+    body: ChangePasswordIn,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    # limits password guessing from a stolen session, successful or not
+    await enforce(f"change-password:{user.id}", 10, 900, "Too many attempts. Try again in a few minutes.")
+
+    if not await check_password(user, body.current_password):
+        raise HTTPException(400, "Current password is incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(400, "The new password must be different from the current one")
+
+    user.password_hash = await asyncio.to_thread(security.hash_password, body.new_password)
+
+    # keep this session, end every other one
+    token = request.cookies.get(config.COOKIE_NAME)
+    keep = security.hash_token(token) if token else ""
+    ended = await db.execute(
+        delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.token_hash != keep)
+    )
+    await db.commit()
+    return {"changed": True, "other_sessions_ended": ended.rowcount or 0}
+
+
+@router.post("/sign-out-everywhere")
+async def sign_out_everywhere(
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    await db.commit()
+    response.delete_cookie(config.COOKIE_NAME, path="/")
+    return {"ok": True}
+
+
+# POST rather than DELETE: a request body on DELETE is poorly supported by proxies and clients
+@router.post("/delete-account")
+async def delete_account(
+    body: DeleteAccountIn,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"delete-account:{user.id}", 5, 900, "Too many attempts. Try again in a few minutes.")
+
+    if not await check_password(user, body.password):
+        raise HTTPException(400, "Password is incorrect")
+
+    user_id = user.id
+    await chaos.cancel_user_runs(user_id)  # running tasks write to these tables
+
+    run_ids = select(ChaosRun.id).where(ChaosRun.user_id == user_id)
+    endpoint_ids = select(Endpoint.id).where(Endpoint.user_id == user_id)
+    event_ids = select(Event.id).where(Event.endpoint_id.in_(endpoint_ids))
+
+    # children first: SQLite doesn't enforce ON DELETE CASCADE, and MySQL enforces the order
+    await db.execute(delete(ChaosAttempt).where(ChaosAttempt.run_id.in_(run_ids)))
+    await db.execute(delete(ChaosRun).where(ChaosRun.user_id == user_id))
+    await db.execute(delete(Replay).where(Replay.event_id.in_(event_ids)))
+    await db.execute(delete(Event).where(Event.endpoint_id.in_(endpoint_ids)))
+    await db.execute(delete(Endpoint).where(Endpoint.user_id == user_id))
+    await db.execute(delete(OtpCode).where(OtpCode.user_id == user_id))
+    await db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
+    await db.execute(delete(User).where(User.id == user_id))
+    await db.commit()
+
+    response.delete_cookie(config.COOKIE_NAME, path="/")
+    return {"deleted": True}

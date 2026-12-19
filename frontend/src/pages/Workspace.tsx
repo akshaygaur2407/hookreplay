@@ -11,6 +11,7 @@ import {
   Trash2,
   SlidersHorizontal,
   Search,
+  Settings,
   Webhook,
 } from "lucide-react";
 
@@ -238,8 +239,8 @@ function EndpointView({
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${live
-                  ? "border-live/30 bg-live/10 text-live"
-                  : "border-warn/30 bg-warn/10 text-warn"
+                ? "border-live/30 bg-live/10 text-live"
+                : "border-warn/30 bg-warn/10 text-warn"
                 }`}
             >
               <span className="relative flex size-2">
@@ -656,13 +657,20 @@ export default function Workspace() {
           )}
         </nav>
 
+
         <div className="flex items-center gap-3 border-t border-line p-3">
-          <span className="grid size-8 place-items-center rounded-full bg-raised text-sm font-medium uppercase">
-            {user?.email?.[0]}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-sm" title={user?.email}>
-            {user?.email}
-          </span>
+          <Link
+            to="/account"
+            title="Account settings"
+            className="-m-1 flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 transition-colors hover:bg-raised"
+          >
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-raised text-sm font-medium uppercase">
+              {user?.email?.[0]}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm" title={user?.email}>
+              {user?.email}
+            </span>
+          </Link>
           <button
             type="button"
             onClick={logout}
@@ -673,6 +681,7 @@ export default function Workspace() {
             <LogOut size={16} />
           </button>
         </div>
+
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -710,6 +719,9 @@ export default function Workspace() {
           >
             <Plus size={16} />
           </button>
+          <Link to="/account" aria-label="Account settings" className="p-2 text-muted">
+            <Settings size={16} />
+          </Link>
           <button
             type="button"
             onClick={logout}
