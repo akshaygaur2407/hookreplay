@@ -44,5 +44,5 @@ class Event(Base):
     content_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
-
+    response_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
     endpoint = relationship("Endpoint", back_populates="events")

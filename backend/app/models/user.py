@@ -43,3 +43,4 @@ class OtpCode(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    purpose: Mapped[str] = mapped_column(String(10), default="login", server_default="login")

@@ -11,6 +11,7 @@ export interface HookEvent {
   source_ip: string | null;
   body_size: number;
   content_type: string | null;
+  response_status: number | null;
 }
 
 export interface Endpoint {
@@ -75,6 +76,8 @@ export interface ResponseConfig {
   content_type: "application/json" | "text/plain" | "application/xml" | "text/xml";
   body: string;
   delay_ms: number;
+  fail_next: number;
+  fail_status: number;
 }
 
 export interface Page<T> {

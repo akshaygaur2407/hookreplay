@@ -21,12 +21,16 @@ const primaryBtn =
 const ghostBtn =
   "w-full rounded-lg border border-line px-4 py-2.5 text-sm text-muted transition-colors hover:bg-raised disabled:opacity-60";
 
+type Mode = "login" | "signup" | "forgot";
+type Step = "credentials" | "otp" | "reset";
+
 export default function Login() {
   const { refresh } = useAuth();
-  const [mode, setMode] = useState<"login" | "signup">("login");
-  const [step, setStep] = useState<"credentials" | "otp">("credentials");
+  const [mode, setMode] = useState<Mode>("login");
+  const [step, setStep] = useState<Step>("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -48,9 +52,20 @@ export default function Login() {
   const sendCredentials = () =>
     api(`/api/auth/${mode}`, { method: "POST", body: JSON.stringify({ email, password }) });
 
+  const requestResetCode = () =>
+    api("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) });
+
+  const resetNotice = `If an account exists for ${email}, we've sent a 6-digit code to it.`;
+
   function onCredentials(e: FormEvent) {
     e.preventDefault();
     run(async () => {
+      if (mode === "forgot") {
+        await requestResetCode();
+        setStep("reset");
+        setInfo(resetNotice);
+        return;
+      }
       await sendCredentials();
       setStep("otp");
       setInfo(`We sent a 6-digit code to ${email}`);
@@ -65,24 +80,60 @@ export default function Login() {
     });
   }
 
+  function onReset(e: FormEvent) {
+    e.preventDefault();
+    run(async () => {
+      await api("/api/auth/reset-password", {
+        method: "POST",
+        body: JSON.stringify({ email, otp, new_password: newPassword }),
+      });
+      setMode("login");
+      setStep("credentials");
+      setOtp("");
+      setPassword("");
+      setNewPassword("");
+      setInfo("Password updated. Sign in with your new password.");
+    });
+  }
+
   function onResend() {
     run(async () => {
+      if (mode === "forgot") {
+        await requestResetCode();
+        setInfo(`${resetNotice} If you only just asked, wait a minute before trying again.`);
+        return;
+      }
       await sendCredentials();
       setInfo("A new code has been sent");
     });
   }
 
-  function switchMode() {
-    setMode(mode === "login" ? "signup" : "login");
+  function goTo(next: Mode) {
+    setMode(next);
+    setStep("credentials");
+    setPassword("");
+    setNewPassword("");
+    setOtp("");
     setError(null);
+    setInfo(null);
   }
 
   function backToCredentials() {
     setStep("credentials");
     setOtp("");
+    setNewPassword("");
     setError(null);
     setInfo(null);
   }
+
+  const heading =
+    mode === "login" ? "Welcome back" : mode === "signup" ? "Create your account" : "Reset your password";
+  const subheading =
+    mode === "login"
+      ? "Sign in to see what your endpoints have caught."
+      : mode === "signup"
+        ? "We'll email you a code to confirm it's you."
+        : "Enter your email and we'll send you a code to set a new password.";
 
   return (
     <div className="grid min-h-full lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
@@ -90,20 +141,22 @@ export default function Login() {
         <Logo />
 
         <div className="flex flex-1 items-center py-12">
-          {step === "credentials" ? (
+          {step === "credentials" && (
             <form onSubmit={onCredentials} className="w-full max-w-sm">
-              <h1 className="text-3xl font-semibold tracking-tight">
-                {mode === "login" ? "Welcome back" : "Create your account"}
-              </h1>
-              <p className="mt-2 text-muted">
-                {mode === "login"
-                  ? "Sign in to see what your endpoints have caught."
-                  : "We'll email you a code to confirm it's you."}
-              </p>
+              <h1 className="text-3xl font-semibold tracking-tight">{heading}</h1>
+              <p className="mt-2 text-muted">{subheading}</p>
+
+              {info && (
+                <p role="status" className="mt-4 text-sm text-live">
+                  {info}
+                </p>
+              )}
 
               <div className="mt-8 space-y-5">
                 <div>
-                  <label htmlFor="email" className="text-sm font-medium">Email</label>
+                  <label htmlFor="email" className="text-sm font-medium">
+                    Email
+                  </label>
                   <input
                     id="email"
                     type="email"
@@ -115,38 +168,71 @@ export default function Login() {
                     required
                   />
                 </div>
-                <div>
-                  <label htmlFor="password" className="text-sm font-medium">Password</label>
-                  <input
-                    id="password"
-                    type="password"
-                    autoComplete={mode === "login" ? "current-password" : "new-password"}
-                    placeholder={mode === "login" ? "Your password" : "At least 8 characters"}
-                    className={inputClass}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    minLength={mode === "signup" ? 8 : 1}
-                    required
-                  />
-                </div>
+                {mode !== "forgot" && (
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="password" className="text-sm font-medium">
+                        Password
+                      </label>
+                      {mode === "login" && (
+                        <button
+                          type="button"
+                          onClick={() => goTo("forgot")}
+                          className="text-xs text-muted transition-colors hover:text-fg"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="password"
+                      type="password"
+                      autoComplete={mode === "login" ? "current-password" : "new-password"}
+                      placeholder={mode === "login" ? "Your password" : "At least 8 characters"}
+                      className={inputClass}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      minLength={mode === "signup" ? 8 : 1}
+                      required
+                    />
+                  </div>
+                )}
               </div>
 
-              {error && <p className="mt-4 text-sm text-red-400">{error}</p>}
+              {error && (
+                <p role="alert" className="mt-4 text-sm text-bad">
+                  {error}
+                </p>
+              )}
 
               <button type="submit" disabled={busy} className={`${primaryBtn} mt-7`}>
-                {busy ? "Please wait…" : "Continue"}
+                {busy ? "Please wait…" : mode === "forgot" ? "Send code" : "Continue"}
               </button>
-              <button type="button" onClick={switchMode} className={`${ghostBtn} mt-3`}>
-                {mode === "login" ? "New here? Create an account" : "Have an account? Sign in"}
-              </button>
+              {mode === "forgot" ? (
+                <button type="button" onClick={() => goTo("login")} className={`${ghostBtn} mt-3`}>
+                  Back to sign in
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => goTo(mode === "login" ? "signup" : "login")}
+                  className={`${ghostBtn} mt-3`}
+                >
+                  {mode === "login" ? "New here? Create an account" : "Have an account? Sign in"}
+                </button>
+              )}
             </form>
-          ) : (
+          )}
+
+          {step === "otp" && (
             <form onSubmit={onVerify} className="w-full max-w-sm">
               <h1 className="text-3xl font-semibold tracking-tight">Check your email</h1>
               {info && <p className="mt-2 text-muted">{info}</p>}
 
               <div className="mt-8">
-                <label htmlFor="otp" className="text-sm font-medium">Verification code</label>
+                <label htmlFor="otp" className="text-sm font-medium">
+                  Verification code
+                </label>
                 <input
                   id="otp"
                   inputMode="numeric"
@@ -161,7 +247,11 @@ export default function Login() {
                 />
               </div>
 
-              {error && <p className="mt-4 text-sm text-red-400">{error}</p>}
+              {error && (
+                <p role="alert" className="mt-4 text-sm text-bad">
+                  {error}
+                </p>
+              )}
 
               <button type="submit" disabled={busy || otp.length !== 6} className={`${primaryBtn} mt-7`}>
                 {busy ? "Verifying…" : "Verify and continue"}
@@ -171,6 +261,73 @@ export default function Login() {
               </button>
               <button type="button" onClick={backToCredentials} className={`${ghostBtn} mt-3`}>
                 Back
+              </button>
+            </form>
+          )}
+
+          {step === "reset" && (
+            <form onSubmit={onReset} className="w-full max-w-sm">
+              <h1 className="text-3xl font-semibold tracking-tight">Choose a new password</h1>
+              {info && <p className="mt-2 text-muted">{info}</p>}
+
+              <div className="mt-8 space-y-5">
+                <div>
+                  <label htmlFor="reset-otp" className="text-sm font-medium">
+                    Code from your email
+                  </label>
+                  <input
+                    id="reset-otp"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="123456"
+                    className={`${inputClass} text-center font-mono text-lg tracking-[0.4em]`}
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                    autoFocus
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-password" className="text-sm font-medium">
+                    New password
+                  </label>
+                  <input
+                    id="new-password"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters"
+                    className={inputClass}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    minLength={8}
+                    required
+                  />
+                </div>
+              </div>
+
+              <p className="mt-3 text-xs leading-relaxed text-muted">
+                Changing your password signs you out everywhere.
+              </p>
+
+              {error && (
+                <p role="alert" className="mt-4 text-sm text-bad">
+                  {error}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy || otp.length !== 6 || newPassword.length < 8}
+                className={`${primaryBtn} mt-7`}
+              >
+                {busy ? "Updating…" : "Update password"}
+              </button>
+              <button type="button" onClick={onResend} disabled={busy} className={`${ghostBtn} mt-3`}>
+                Resend code
+              </button>
+              <button type="button" onClick={() => goTo("login")} className={`${ghostBtn} mt-3`}>
+                Back to sign in
               </button>
             </form>
           )}

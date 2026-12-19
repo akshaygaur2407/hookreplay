@@ -1,6 +1,7 @@
 """Send signed test webhooks to a HookReplay capture URL."""
 
 import argparse
+import base64
 import hashlib
 import hmac
 import json
@@ -20,8 +21,13 @@ def compact(obj) -> bytes:
     return json.dumps(obj, separators=(",", ":")).encode()
 
 
+def b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode()
+
+
 def sign(provider: str, secret: str, body: bytes, ts: int) -> dict:
     key = secret.encode()
+
     if provider == "razorpay":
         return {
             "X-Razorpay-Signature": hmac.new(key, body, hashlib.sha256).hexdigest(),
@@ -30,7 +36,22 @@ def sign(provider: str, secret: str, body: bytes, ts: int) -> dict:
     if provider == "github":
         digest = hmac.new(key, body, hashlib.sha256).hexdigest()
         return {"X-Hub-Signature-256": f"sha256={digest}", "X-GitHub-Event": "ping"}
-    signed = f"{ts}.".encode() + body
+    if provider == "shopify":
+        digest = b64(hmac.new(key, body, hashlib.sha256).digest())
+        return {"X-Shopify-Hmac-Sha256": digest, "X-Shopify-Topic": "orders/create"}
+    if provider == "slack":
+        digest = hmac.new(key, f"v0:{ts}:".encode() + body, hashlib.sha256).hexdigest()
+        return {"X-Slack-Signature": f"v0={digest}", "X-Slack-Request-Timestamp": str(ts)}
+    if provider == "cashfree":
+        ts_ms = ts * 1000  # Cashfree timestamps are in milliseconds
+        digest = b64(hmac.new(key, str(ts_ms).encode() + body, hashlib.sha256).digest())
+        return {"x-webhook-signature": digest, "x-webhook-timestamp": str(ts_ms)}
+    if provider == "acme":
+        # a made-up scheme for the Custom mode: sha1=<hex> over "<timestamp>:<body>"
+        digest = hmac.new(key, f"{ts}:".encode() + body, hashlib.sha1).hexdigest()
+        return {"X-Acme-Signature": f"sha1={digest}", "X-Acme-Timestamp": str(ts)}
+
+    signed = f"{ts}.".encode() + body  # stripe
     digest = hmac.new(key, signed, hashlib.sha256).hexdigest()
     return {"Stripe-Signature": f"t={ts},v1={digest}"}
 
@@ -44,6 +65,10 @@ def main() -> None:
         "--case",
         default="valid",
         choices=["valid", "wrong-secret", "tampered", "reserialized", "old"],
+    )
+    ap.add_argument(
+        "provider",
+        choices=["razorpay", "stripe", "github", "shopify", "slack", "cashfree", "acme"],
     )
     args = ap.parse_args()
 

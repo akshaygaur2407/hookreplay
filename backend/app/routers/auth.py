@@ -1,6 +1,6 @@
 import asyncio
 import hmac
-import smtplib
+import logging
 from datetime import timedelta
 from typing import Literal
 
@@ -18,10 +18,13 @@ from app.services.deps import get_current_user
 from app.services.email import send_otp_email
 from app.services.ratelimit import enforce, limit_by_ip
 
+log = logging.getLogger("hookreplay.auth")
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 # Used so "unknown email" takes as long as "wrong password"
 DUMMY_HASH = security.hash_password("dummy-password-for-timing")
+
+Purpose = Literal["login", "reset"]
 
 
 class SignupIn(BaseModel):
@@ -43,8 +46,22 @@ class OnboardingIn(BaseModel):
     account_type: Literal["personal", "company"]
 
 
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    email: EmailStr
+    otp: str = Field(pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 def user_payload(user: User) -> dict:
     return {"id": user.id, "email": user.email, "account_type": user.account_type}
+
+
+def bad_code() -> HTTPException:
+    return HTTPException(400, "Invalid or expired code")
 
 
 async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
@@ -53,32 +70,35 @@ async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
     ).scalar_one_or_none()
 
 
-async def issue_otp(db: AsyncSession, user: User) -> None:
-    await enforce(
-        f"otp-email:{user.email}",
-        5,
-        3600,
-        "Too many verification codes were requested for this email.",
-    )
-    last = (
+async def latest_code(db: AsyncSession, user_id: int, purpose: Purpose) -> OtpCode | None:
+    return (
         await db.execute(
             select(OtpCode)
-            .where(OtpCode.user_id == user.id)
+            .where(OtpCode.user_id == user_id, OtpCode.purpose == purpose)
             .order_by(OtpCode.id.desc())
             .limit(1)
         )
     ).scalar_one_or_none()
-    if (
-        last
-        and (utcnow() - last.created_at).total_seconds() < config.OTP_RESEND_SECONDS
-    ):
+
+
+async def issue_otp(db: AsyncSession, user: User, purpose: Purpose = "login") -> None:
+    last = await latest_code(db, user.id, purpose)
+    if last and (utcnow() - last.created_at).total_seconds() < config.OTP_RESEND_SECONDS:
         raise HTTPException(429, "Please wait a minute before requesting another code")
 
-    await db.execute(delete(OtpCode).where(OtpCode.user_id == user.id))
+    await enforce(
+        f"otp-email:{user.email}", 5, 3600, "Too many verification codes were requested for this email."
+    )
+
+    # replace only this purpose's code: a pending login code must survive a reset request
+    await db.execute(
+        delete(OtpCode).where(OtpCode.user_id == user.id, OtpCode.purpose == purpose)
+    )
     code = security.generate_otp()
     db.add(
         OtpCode(
             user_id=user.id,
+            purpose=purpose,
             code_hash=security.hash_otp(user.id, code),
             expires_at=utcnow() + timedelta(minutes=config.OTP_TTL_MINUTES),
         )
@@ -86,32 +106,41 @@ async def issue_otp(db: AsyncSession, user: User) -> None:
     await db.flush()
 
     try:
-        await send_otp_email(user.email, code)
-    except (smtplib.SMTPException, OSError):
-        raise HTTPException(
-            status_code=502,
-            detail="Could not send verification email",
-        ) from None
+        await send_otp_email(user.email, code, purpose)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(502, "Could not send verification email")
+
+    await db.commit()
+
+
+async def consume_code(db: AsyncSession, user: User, code: str, purpose: Purpose) -> None:
+    """Check a code of this purpose and mark it used. Raises on any problem."""
+    otp = await latest_code(db, user.id, purpose)
+    if otp is None or otp.expires_at < utcnow():
+        raise bad_code()
+    if otp.attempts >= config.OTP_MAX_ATTEMPTS:
+        raise HTTPException(429, "Too many attempts. Please request a new code.")
+
+    if not hmac.compare_digest(otp.code_hash, security.hash_otp(user.id, code)):
+        otp.attempts += 1
+        await db.commit()  # persist the attempt before raising
+        raise bad_code()
+
+    await db.delete(otp)
 
 
 @router.post(
     "/signup",
-    dependencies=[
-        Depends(limit_by_ip("signup", 10, 3600, "Too many sign-up attempts."))
-    ],
+    dependencies=[Depends(limit_by_ip("signup", 10, 3600, "Too many sign-up attempts."))],
 )
 async def signup(body: SignupIn, db: AsyncSession = Depends(get_db)):
     user = await get_user_by_email(db, body.email)
     if user and user.is_verified:
-        raise HTTPException(
-            409, "An account with this email already exists. Please log in."
-        )
+        raise HTTPException(409, "An account with this email already exists. Please log in.")
 
     password_hash = await asyncio.to_thread(security.hash_password, body.password)
     if user is None:
-        user = User(
-            email=body.email.lower(), password_hash=password_hash, is_verified=False
-        )
+        user = User(email=body.email.lower(), password_hash=password_hash, is_verified=False)
         db.add(user)
     else:
         # Unverified leftover signup: let the latest attempt win
@@ -129,19 +158,15 @@ async def signup(body: SignupIn, db: AsyncSession = Depends(get_db)):
 )
 async def login(body: LoginIn, db: AsyncSession = Depends(get_db)):
     await enforce(
-        f"login-email:{body.email.lower()}",
-        10,
-        900,
-        "Too many sign-in attempts for this account.",
+        f"login-email:{body.email.lower()}", 10, 900, "Too many sign-in attempts for this account."
     )
+
     user = await get_user_by_email(db, body.email)
     if user is None:
         await asyncio.to_thread(security.verify_password, DUMMY_HASH, body.password)
         raise HTTPException(401, "Invalid email or password")
 
-    ok = await asyncio.to_thread(
-        security.verify_password, user.password_hash, body.password
-    )
+    ok = await asyncio.to_thread(security.verify_password, user.password_hash, body.password)
     if not ok:
         raise HTTPException(401, "Invalid email or password")
 
@@ -152,39 +177,14 @@ async def login(body: LoginIn, db: AsyncSession = Depends(get_db)):
 
 @router.post(
     "/verify-otp",
-    dependencies=[
-        Depends(limit_by_ip("verify", 20, 900, "Too many verification attempts."))
-    ],
+    dependencies=[Depends(limit_by_ip("verify", 20, 900, "Too many verification attempts."))],
 )
-async def verify_otp(
-    body: VerifyIn, response: Response, db: AsyncSession = Depends(get_db)
-):
-    def bad_code() -> HTTPException:
-        return HTTPException(400, "Invalid or expired code")
-
+async def verify_otp(body: VerifyIn, response: Response, db: AsyncSession = Depends(get_db)):
     user = await get_user_by_email(db, body.email)
     if user is None:
         raise bad_code()
 
-    otp = (
-        await db.execute(
-            select(OtpCode)
-            .where(OtpCode.user_id == user.id)
-            .order_by(OtpCode.id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if otp is None or otp.expires_at < utcnow():
-        raise bad_code()
-    if otp.attempts >= config.OTP_MAX_ATTEMPTS:
-        raise HTTPException(429, "Too many attempts. Please request a new code.")
-
-    if not hmac.compare_digest(otp.code_hash, security.hash_otp(user.id, body.otp)):
-        otp.attempts += 1
-        await db.commit()  # persist the attempt before raising
-        raise bad_code()
-
-    await db.delete(otp)
+    await consume_code(db, user, body.otp, "login")
     user.is_verified = True
 
     token = security.new_session_token()
@@ -209,6 +209,47 @@ async def verify_otp(
     return user_payload(user)
 
 
+@router.post(
+    "/forgot-password",
+    dependencies=[Depends(limit_by_ip("forgot", 10, 3600, "Too many reset requests."))],
+)
+async def forgot_password(body: ForgotIn, db: AsyncSession = Depends(get_db)):
+    """Always answers the same way, so it can't be used to find out who has an account."""
+    email = body.email.lower()
+    await enforce(f"forgot-email:{email}", 5, 3600, "Too many reset requests for this email.")
+
+    user = await get_user_by_email(db, email)
+    if user is not None and user.is_verified:
+        user_id = user.id  # read now: a rollback expires the object
+        try:
+            await issue_otp(db, user, "reset")
+            await db.commit()
+        except HTTPException as exc:
+            await db.rollback()
+            log.info("reset code not sent for user %s: %s", user_id, exc.detail)
+
+    return {"sent": True}
+
+
+@router.post(
+    "/reset-password",
+    dependencies=[Depends(limit_by_ip("reset", 20, 900, "Too many attempts."))],
+)
+async def reset_password(body: ResetIn, db: AsyncSession = Depends(get_db)):
+    user = await get_user_by_email(db, body.email)
+    if user is None or not user.is_verified:
+        raise bad_code()
+
+    await consume_code(db, user, body.otp, "reset")
+
+    user.password_hash = await asyncio.to_thread(security.hash_password, body.new_password)
+    # a reset must end every existing session, and drop any code still waiting
+    await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    await db.execute(delete(OtpCode).where(OtpCode.user_id == user.id))
+    await db.commit()
+    return {"reset": True}
+
+
 @router.get("/me")
 async def me(user: User = Depends(get_current_user)):
     return user_payload(user)
@@ -229,15 +270,11 @@ async def onboarding(
 
 
 @router.post("/logout")
-async def logout(
-    request: Request, response: Response, db: AsyncSession = Depends(get_db)
-):
+async def logout(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     token = request.cookies.get(config.COOKIE_NAME)
     if token:
         await db.execute(
-            delete(AuthSession).where(
-                AuthSession.token_hash == security.hash_token(token)
-            )
+            delete(AuthSession).where(AuthSession.token_hash == security.hash_token(token))
         )
         await db.commit()
     response.delete_cookie(config.COOKIE_NAME, path="/")

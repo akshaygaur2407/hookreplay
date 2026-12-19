@@ -1,45 +1,77 @@
 from email.message import EmailMessage
 from email.utils import formataddr
+from html import escape
 
 import aiosmtplib
 
 from app import config
 
+COPY = {
+    "login": {
+        "subject": "{code} is your HookReplay verification code",
+        "heading": "Verify it's you",
+        "body": (
+            "Enter the verification code below to continue to HookReplay. "
+            "If you're creating a new account, this also confirms your email address."
+        ),
+        "label": "Your verification code",
+        "ignore": (
+            "If you didn't request this verification code, you can safely ignore this "
+            "email. Someone may have entered your email address by mistake."
+        ),
+    },
+    "reset": {
+        "subject": "{code} is your HookReplay password reset code",
+        "heading": "Reset your password",
+        "body": (
+            "We received a request to reset the password for your HookReplay account. "
+            "Enter the code below to choose a new password. Resetting your password "
+            "signs you out everywhere."
+        ),
+        "label": "Your reset code",
+        "ignore": (
+            "If you didn't ask to reset your password, you can ignore this email. "
+            "Your password won't change unless someone enters this code."
+        ),
+    },
+}
 
-async def send_otp_email(to: str, code: str) -> None:
+
+async def send_otp_email(to: str, code: str, purpose: str = "login") -> None:
     if not config.SMTP_HOST:
-        print(f"\n[DEV] OTP for {to}: {code}\n", flush=True)
+        print(f"\n[DEV] {purpose} code for {to}: {code}\n", flush=True)
         return
 
+    copy = COPY.get(purpose, COPY["login"])
     msg = EmailMessage()
     msg["From"] = formataddr(("HookReplay", config.SMTP_FROM))
     msg["To"] = to
-    msg["Subject"] = f"{code} is your HookReplay verification code"
+    msg["Subject"] = copy["subject"].format(code=code)
 
     # Plain-text fallback
-    text_content = f"""
-Hi,
+    text_content = (
+        f"Hi,\n\n"
+        f"{copy['body']}\n\n"
+        f"{copy['label']}: {code}\n\n"
+        f"This code expires in {config.OTP_TTL_MINUTES} minutes.\n\n"
+        f"{copy['ignore']}\n\n"
+        f"Thanks,\nThe HookReplay Team\n"
+    )
 
-Use the verification code below to verify your HookReplay account.
+    # everything dropped into the HTML is escaped, even the values that are safe today
+    heading = escape(copy["heading"])
+    body_text = escape(copy["body"])
+    label = escape(copy["label"])
+    ignore = escape(copy["ignore"])
+    safe_code = escape(code)
 
-Your verification code: {code}
-
-This code expires in {config.OTP_TTL_MINUTES} minutes.
-
-If you didn't request this code, you can safely ignore this email.
-
-Thanks,
-The HookReplay Team
-"""
-
-    # HTML email
     html_content = f"""
     <!DOCTYPE html>
     <html lang="en">
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>HookReplay Verification</title>
+        <title>HookReplay</title>
     </head>
     <body style="
         margin: 0;
@@ -97,7 +129,7 @@ The HookReplay Team
                                     font-size: 21px;
                                     color: #111827;
                                 ">
-                                    Verify your email address
+                                    {heading}
                                 </h2>
 
                                 <p style="
@@ -106,9 +138,7 @@ The HookReplay Team
                                     font-size: 14px;
                                     line-height: 1.7;
                                 ">
-                                    Thanks for signing up for HookReplay!
-                                    Enter the verification code below to
-                                    complete your email verification.
+                                    {body_text}
                                 </p>
 
                                 <!-- OTP -->
@@ -127,7 +157,7 @@ The HookReplay Team
                                         text-transform: uppercase;
                                         letter-spacing: 1.5px;
                                     ">
-                                        Your verification code
+                                        {label}
                                     </p>
 
                                     <p style="
@@ -138,7 +168,7 @@ The HookReplay Team
                                         letter-spacing: 8px;
                                         font-family: monospace;
                                     ">
-                                        {code}
+                                        {safe_code}
                                     </p>
                                 </div>
 
@@ -167,10 +197,7 @@ The HookReplay Team
                                     font-size: 12px;
                                     line-height: 1.7;
                                 ">
-                                    If you didn't request this verification
-                                    code, you can safely ignore this email.
-                                    Someone may have entered your email
-                                    address by mistake.
+                                    {ignore}
                                 </p>
                             </td>
                         </tr>

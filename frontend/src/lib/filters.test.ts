@@ -10,6 +10,7 @@ const ev = (o: Partial<HookEvent> = {}): HookEvent => ({
   headers: [],
   body_preview: '{"customer":"Acme Corp"}',
   body_truncated: false,
+  response_status: 200,
   received_at: "2026-12-12T10:00:00Z",
   source_ip: "10.1.2.3",
   body_size: 24,
