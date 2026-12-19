@@ -29,7 +29,7 @@ class Endpoint(Base):
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, default=default_expiry)
-
+    name: Mapped[str | None] = mapped_column(String(60), nullable=True)
     response_status: Mapped[int] = mapped_column(Integer, default=200, server_default="200")
     response_content_type: Mapped[str] = mapped_column(
         String(50), default="application/json", server_default="application/json"

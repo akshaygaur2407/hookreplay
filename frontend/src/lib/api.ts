@@ -127,3 +127,12 @@ export const deleteAccount = (password: string) =>
     method: "POST",
     body: JSON.stringify({ password }),
   });
+
+export const renameEndpoint = (slug: string, name: string) =>
+  api<Endpoint>(`/api/endpoints/${slug}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name: name.trim() === "" ? null : name }),
+  });
+
+export const extendEndpoint = (slug: string) =>
+  api<Endpoint>(`/api/endpoints/${slug}/extend`, { method: "POST" });
