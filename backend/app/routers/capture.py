@@ -1,9 +1,8 @@
 import asyncio
-
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-
+from starlette.background import BackgroundTask
 from app import config
 from app.database import get_db
 from app.models import Endpoint, Event
@@ -13,6 +12,7 @@ from app.services.mock_response import build_response, consume_failure, planned_
 from app.services.ratelimit import client_ip, enforce
 from app.services.retention import prune_events
 from app.services.serializers import serialize_event
+from app.services.forwarder import FORWARDED_HEADER, forward_event, make_job
 
 router = APIRouter()
 
@@ -87,4 +87,10 @@ async def capture(
     if endpoint.response_delay_ms:
         await asyncio.sleep(endpoint.response_delay_ms / 1000)
 
-    return build_response(endpoint, event.id, failing)
+    response = build_response(endpoint, event.id, failing)
+
+    # Runs after the response has gone out. A request that already carries our marker came from
+    # a forward (possibly of another endpoint), so forwarding it again could loop.
+    if endpoint.forward_url and request.headers.get(FORWARDED_HEADER) is None:
+        response.background = BackgroundTask(forward_event, make_job(endpoint, event))
+    return response

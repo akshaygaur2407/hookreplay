@@ -24,6 +24,7 @@ from app.models import (
     OtpCode,
     Replay,
     User,
+    Forward
 )
 from app.models.endpoint import utcnow
 
@@ -67,6 +68,7 @@ async def purge_expired_endpoints(db: AsyncSession, dry_run: bool) -> dict:
         await db.execute(delete(ChaosAttempt).where(ChaosAttempt.run_id.in_(run_ids)))
         await db.execute(delete(ChaosRun).where(ChaosRun.endpoint_id.in_(ids)))
         event_ids = select(Event.id).where(Event.endpoint_id.in_(ids))
+        await db.execute(delete(Forward).where(Forward.endpoint_id.in_(ids)))
         await db.execute(delete(Replay).where(Replay.event_id.in_(event_ids)))
         removed = await db.execute(delete(Event).where(Event.endpoint_id.in_(ids)))
         await db.execute(delete(Endpoint).where(Endpoint.id.in_(ids)))
