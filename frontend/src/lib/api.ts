@@ -1,4 +1,4 @@
-import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig, Account  } from "./types";
+import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig, Account, ForwardAttempt } from "./types";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -143,3 +143,12 @@ export const renameEndpoint = (slug: string, name: string) =>
 
 export const extendEndpoint = (slug: string) =>
   api<Endpoint>(`/api/endpoints/${slug}/extend`, { method: "POST" });
+
+export const setForward = (slug: string, url: string | null) =>
+  api<Endpoint>(`/api/endpoints/${slug}/forward`, {
+    method: "PUT",
+    body: JSON.stringify({ url }),
+  });
+
+export const listForwards = (slug: string, eventId: number) =>
+  api<ForwardAttempt[]>(`/api/endpoints/${slug}/events/${eventId}/forwards`);

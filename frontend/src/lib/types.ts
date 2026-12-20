@@ -21,6 +21,7 @@ export interface Endpoint {
   url: string;
   name: string | null;
   expires_at: string | null;
+  forward_url: string | null;
 }
 
 export interface ReplayResult {
@@ -95,4 +96,15 @@ export interface Account {
   endpoints: number;
   requests: number;
   sessions: number;
+}
+
+export interface ForwardAttempt {
+  id: number;
+  attempt: number;
+  target_url: string;
+  status_code: number | null;
+  response_body: string | null;
+  error: string | null;
+  duration_ms: number | null;
+  created_at: string;
 }

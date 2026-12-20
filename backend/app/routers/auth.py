@@ -17,6 +17,7 @@ from app.models import (
     ChaosRun,
     Endpoint,
     Event,
+    Forward,
     OtpCode,
     Replay,
     User,
@@ -393,6 +394,7 @@ async def delete_account(
     await db.execute(delete(ChaosRun).where(ChaosRun.user_id == user_id))
     await db.execute(delete(Replay).where(Replay.event_id.in_(event_ids)))
     await db.execute(delete(Event).where(Event.endpoint_id.in_(endpoint_ids)))
+    await db.execute(delete(Forward).where(Forward.endpoint_id.in_(endpoint_ids)))
     await db.execute(delete(Endpoint).where(Endpoint.user_id == user_id))
     await db.execute(delete(OtpCode).where(OtpCode.user_id == user_id))
     await db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))

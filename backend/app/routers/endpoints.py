@@ -11,11 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import config
 from app.database import SessionLocal, get_db
-from app.models import ChaosAttempt, ChaosRun, Endpoint, Event, Replay, User
+from app.models import ChaosAttempt, ChaosRun, Endpoint, Event, Forward, Replay, User
 from app.models.endpoint import utcnow
 from app.services import chaos
 from app.services.broadcaster import broadcaster
 from app.services.deps import get_current_user
+from app.services.forwarder import validate_forward_target
 from app.services.mock_response import ResponseConfig, serialize_response_config
 from app.services.ratelimit import enforce
 from app.services.replayer import send_replay
@@ -396,6 +397,7 @@ def serialize_endpoint(endpoint: Endpoint) -> dict:
         "name": endpoint.name,
         "url": f"{PUBLIC_BASE_URL}/h/{endpoint.slug}",
         "expires_at": endpoint.expires_at.isoformat() + "Z",
+        "forward_url": endpoint.forward_url,
     }
 
 
@@ -441,6 +443,7 @@ async def delete_endpoint(
     await db.execute(delete(ChaosAttempt).where(ChaosAttempt.run_id.in_(run_ids)))
     await db.execute(delete(ChaosRun).where(ChaosRun.endpoint_id == endpoint.id))
 
+    await db.execute(delete(Forward).where(Forward.endpoint_id == endpoint.id))
     # Delete children explicitly: SQLite doesn't enforce ON DELETE CASCADE by default
     event_ids = select(Event.id).where(Event.endpoint_id == endpoint.id)
     await db.execute(delete(Replay).where(Replay.event_id.in_(event_ids)))
@@ -551,3 +554,83 @@ async def pin_event(
     event.pinned = payload.pinned
     await db.commit()
     return serialize_event(event)
+
+
+class ForwardConfig(BaseModel):
+    url: str | None = Field(None, max_length=2048)
+
+
+def serialize_forward(f: Forward) -> dict:
+    return {
+        "id": f.id,
+        "attempt": f.attempt,
+        "target_url": f.target_url,
+        "status_code": f.status_code,
+        "response_body": f.response_body,
+        "error": f.error,
+        "duration_ms": f.duration_ms,
+        "created_at": f.created_at.isoformat() + "Z",
+    }
+
+
+@router.get("/endpoints/{slug}/forward")
+async def get_forward(
+    slug: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    endpoint = await get_owned_endpoint(db, slug, user)
+    return {"url": endpoint.forward_url}
+
+
+@router.put("/endpoints/{slug}/forward")
+async def set_forward(
+    slug: str,
+    payload: ForwardConfig,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"forward-config:{user.id}", 30, 60, "You're changing settings too quickly.")
+    endpoint = await get_owned_endpoint(db, slug, user)
+
+    url = (payload.url or "").strip() or None  # blank or null turns forwarding off
+    if url:
+        try:
+            await validate_forward_target(url)
+        except UnsafeTarget as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    endpoint.forward_url = url
+    await db.commit()
+    return serialize_endpoint(endpoint)
+
+
+@router.get("/endpoints/{slug}/events/{event_id}/forwards")
+async def list_forwards(
+    slug: str,
+    event_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    endpoint = await get_owned_endpoint(db, slug, user)
+    event = (
+        await db.execute(
+            select(Event).where(Event.id == event_id, Event.endpoint_id == endpoint.id)
+        )
+    ).scalar_one_or_none()
+    if event is None:
+        raise HTTPException(status_code=404, detail="Unknown event")
+
+    rows = (
+        (
+            await db.execute(
+                select(Forward)
+                .where(Forward.endpoint_id == endpoint.id, Forward.event_id == event.id)
+                .order_by(Forward.id.desc())
+                .limit(10)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [serialize_forward(r) for r in rows]

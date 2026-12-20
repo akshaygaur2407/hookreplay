@@ -14,7 +14,8 @@ import {
   Settings,
   Webhook,
   Download,
-  Pin
+  Pin,
+  Send,
 } from "lucide-react";
 
 import { ExportDialog } from "../components/ExportDialog";
@@ -26,6 +27,7 @@ import { Logo } from "../components/Logo";
 import { Tooltip } from "../components/Tooltip";
 import { EndpointTitle } from "../components/EndpointTitle";
 import { ExtendButton } from "../components/ExtendButton";
+import { ForwardDialog } from "../components/ForwardDialog";
 import { endpointLabel } from "../lib/endpointLabel";
 import { useAuth } from "../hooks/useAuth";
 import { useEvents } from "../hooks/useEvents";
@@ -152,7 +154,7 @@ function EndpointView({
   );
   const filtersActive = isFiltering(filters);
   const typedFilter = search.trim() !== "" || method !== "" || pinnedOnly;
-
+  const [forwardOpen, setForwardOpen] = useState(false);
   const {
     events,
     total,
@@ -333,6 +335,22 @@ function EndpointView({
             >
               <SlidersHorizontal size={15} />
               Response
+            </button>
+            <button
+              type="button"
+              onClick={() => setForwardOpen(true)}
+              title="Send every captured request on to your own server"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-fg transition-colors hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/40"
+            >
+              <Send size={15} />
+              Forward
+              {endpoint.forward_url && (
+                <span
+                  className="size-1.5 rounded-full bg-live"
+                  title="Forwarding is on"
+                  aria-label="Forwarding is on"
+                />
+              )}
             </button>
 
             <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-line sm:block" />
@@ -522,6 +540,12 @@ function EndpointView({
           onClose={() => setExportOpen(false)}
         />
       )}
+      <ForwardDialog
+        endpoint={endpoint}
+        open={forwardOpen}
+        onClose={() => setForwardOpen(false)}
+        onSaved={onChange}
+      />
     </div>
   );
 }
