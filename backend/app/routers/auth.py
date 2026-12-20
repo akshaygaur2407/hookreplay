@@ -17,10 +17,10 @@ from app.models import (
     ChaosRun,
     Endpoint,
     Event,
+    Forward,
     OtpCode,
     Replay,
     User,
-    Forward,
 )
 from app.models.endpoint import utcnow
 from app.services import chaos, security
