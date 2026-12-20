@@ -3,12 +3,14 @@ from datetime import datetime
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
     LargeBinary,
     String,
     Text,
+    false,
 )
 from sqlalchemy.dialects.mysql import LONGBLOB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -35,6 +37,8 @@ class Event(Base):
 
     # list of [name, value] pairs: preserves order and duplicate headers
     headers: Mapped[list] = mapped_column(JSON)
+    # pinned requests are exempt from the per-endpoint cap on stored requests
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # raw bytes exactly as received; never parsed or re-serialized
     body: Mapped[bytes] = mapped_column(

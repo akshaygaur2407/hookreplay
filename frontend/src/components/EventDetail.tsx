@@ -10,6 +10,7 @@ import { SignaturePanel } from "./SignaturePanel";
 import { ChaosPanel } from "./ChaosPanel";
 import { CurlButton } from "./CurlButton";
 import { ComparePanel } from "./ComparePanel";
+import { PinButton } from "./PinButton";
 
 type Tab = "body" | "headers" | "signature" | "replay" | "chaos" | "compare";
 
@@ -19,6 +20,7 @@ interface Props {
   events: HookEvent[]; // every loaded request, for Compare
   results: ReplayResult[];
   onResult: (eventId: number, result: ReplayResult) => void;
+  onEventChange: (event: HookEvent) => void;
 }
 
 function Meta({
@@ -46,7 +48,7 @@ function Meta({
   );
 }
 
-export function EventDetail({ slug, event, events, results, onResult }: Props) {
+export function EventDetail({ slug, event, events, results, onResult, onEventChange }: Props) {
   const [tab, setTab] = useState<Tab>("body");
   const now = useNow(30000);
   const body = formatBody(event);
@@ -73,7 +75,10 @@ export function EventDetail({ slug, event, events, results, onResult }: Props) {
         <h2 className="min-w-0 flex-1 break-all font-mono text-base text-fg">
           {requestLine(event)}
         </h2>
-        <CurlButton slug={slug} event={event} />
+        <div className="flex shrink-0 items-start gap-2">
+          <PinButton slug={slug} event={event} onChange={onEventChange} />
+          <CurlButton slug={slug} event={event} />
+        </div>
       </div>
 
       <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border border-line bg-panel p-4 sm:grid-cols-3 lg:grid-cols-5">

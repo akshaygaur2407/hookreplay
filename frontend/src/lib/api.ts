@@ -34,14 +34,21 @@ export const createEndpoint = () => api<Endpoint>("/api/endpoints", { method: "P
 
 export const listEvents = (
   slug: string,
-  opts: { before?: number; q?: string; method?: string } = {},
+  opts: { before?: number; q?: string; method?: string; pinned?: boolean } = {},
 ) => {
   const params = new URLSearchParams({ limit: "50" });
   if (opts.before) params.set("before", String(opts.before));
   if (opts.q?.trim()) params.set("q", opts.q.trim());
   if (opts.method) params.set("method", opts.method);
+  if (opts.pinned) params.set("pinned", "true");
   return api<Page<HookEvent>>(`/api/endpoints/${slug}/events?${params}`);
 };
+
+export const pinEvent = (slug: string, id: number, pinned: boolean) =>
+  api<HookEvent>(`/api/endpoints/${slug}/events/${id}/pin`, {
+    method: "PUT",
+    body: JSON.stringify({ pinned }),
+  });
 
 export const listReplays = (slug: string, eventId: number) =>
   api<ReplayResult[]>(`/api/endpoints/${slug}/events/${eventId}/replays`);

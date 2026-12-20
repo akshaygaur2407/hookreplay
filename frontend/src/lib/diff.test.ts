@@ -31,6 +31,7 @@ const ev = (o: Partial<HookEvent> = {}): HookEvent => ({
   received_at: "2026-12-19T10:00:00Z",
   source_ip: "10.0.0.1",
   body_size: 10,
+  pinned: false,
   content_type: "application/json",
   ...o,
 });
@@ -98,8 +99,8 @@ describe("diffHeaders", () => {
 describe("diffMeta", () => {
   it("flags only the details that differ", () => {
     const rows = diffMeta(
-      ev({ path: "/a", body_size: 10, response_status: null }),
-      ev({ path: "/b", body_size: 12, response_status: 500 }),
+      ev({ path: "/a", body_size: 10, response_status: null, pinned: false }),
+      ev({ path: "/b", body_size: 12, response_status: 500, pinned: false }),
     );
     const changed = rows.filter((r) => r.change === "changed").map((r) => r.label);
     expect(changed).toEqual(["Path", "Body size", "We answered"]);

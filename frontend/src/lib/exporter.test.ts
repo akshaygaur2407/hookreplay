@@ -29,6 +29,7 @@ const ev = (o: Partial<HookEvent> = {}): HookEvent => ({
   body_preview: "",
   body_truncated: false,
   response_status: 200,
+  pinned: false,
   received_at: "2026-12-19T10:00:00Z",
   source_ip: "10.0.0.1",
   body_size: 0,
@@ -136,7 +137,7 @@ describe("buildJsonExport", () => {
       },
       '{"a":1}',
     ),
-    item({ id: 3, path: "/a", response_status: 503 }, new Uint8Array([0, 1, 2, 255])),
+    item({ id: 3, path: "/a", response_status: 503, pinned: false }, new Uint8Array([0, 1, 2, 255])),
   ];
 
   it("writes a well-formed document, oldest first, without the capture URL", () => {
