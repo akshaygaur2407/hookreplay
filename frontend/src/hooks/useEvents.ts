@@ -27,6 +27,7 @@ export function useEvents(slug: string, filters: EventFilters) {
   const latestId = useRef(0);
   const filtersRef = useRef(filters);
   const { q, method } = filters;
+  const pinnedOnly = filters.pinnedOnly ?? false;
 
   // keeps live events checked against the filters currently applied
   useEffect(() => {
@@ -51,13 +52,15 @@ export function useEvents(slug: string, filters: EventFilters) {
     setFiltering(true);
     setError(null);
 
-    listEvents(slug, { q, method })
+    listEvents(slug, { q, method, pinned: pinnedOnly })
       .then((page) => {
         if (cancelled) return;
         const newest = page.latest_id ?? 0;
         setList((s) => {
           // live events newer than this page, that match, must survive the refetch
-          const live = s.events.filter((e) => e.id > newest && matchesFilters(e, { q, method }));
+          const live = s.events.filter(
+            (e) => e.id > newest && matchesFilters(e, { q, method, pinnedOnly }),
+          );
           return { events: mergeById(page.items, live), total: page.total + live.length };
         });
         setHasMore(page.has_more);
@@ -77,7 +80,7 @@ export function useEvents(slug: string, filters: EventFilters) {
     return () => {
       cancelled = true;
     };
-  }, [slug, q, method, reloadTick]);
+  }, [slug, q, method, pinnedOnly, reloadTick]);
 
   // the live stream: opened once per endpoint, after the first page is in
   useEffect(() => {
@@ -115,7 +118,7 @@ export function useEvents(slug: string, filters: EventFilters) {
     setMoreError(null);
     try {
       const oldest = list.events[list.events.length - 1].id;
-      const page = await listEvents(slug, { before: oldest, q, method });
+      const page = await listEvents(slug, { before: oldest, q, method, pinned: pinnedOnly });
       setList((s) => {
         const events = mergeById(s.events, page.items);
         return { events, total: Math.max(page.total, events.length) };
@@ -126,7 +129,19 @@ export function useEvents(slug: string, filters: EventFilters) {
     } finally {
       setLoadingMore(false);
     }
-  }, [slug, q, method, list.events, hasMore, loadingMore]);
+  }, [slug, q, method, pinnedOnly, list.events, hasMore, loadingMore]);
+
+  /** Replace one request in place, for example after pinning it. */
+  const patchEvent = useCallback((updated: HookEvent) => {
+    setList((s) => {
+      if (!s.events.some((e) => e.id === updated.id)) return s;
+      // unpinning while only pinned requests are shown removes it from the list
+      if (filtersRef.current.pinnedOnly && !updated.pinned) {
+        return { events: s.events.filter((e) => e.id !== updated.id), total: Math.max(0, s.total - 1) };
+      }
+      return { ...s, events: s.events.map((e) => (e.id === updated.id ? updated : e)) };
+    });
+  }, []);
 
   return {
     events: list.events,
@@ -139,5 +154,6 @@ export function useEvents(slug: string, filters: EventFilters) {
     error,
     moreError,
     loadMore,
+    patchEvent,
   };
 }

@@ -1,3 +1,5 @@
+import { Pin } from "lucide-react";
+
 import type { HookEvent } from "../lib/types";
 import { formatBytes, requestLine, timeAgo } from "../lib/format";
 import { MethodBadge } from "./MethodBadge";
@@ -19,6 +21,7 @@ export function EventList({ events, selectedId, now, onSelect }: Props) {
           <li key={ev.id}>
             <button
               type="button"
+              data-event-id={ev.id}
               onClick={() => onSelect(ev.id)}
               aria-current={active}
               className={`block w-full border-l-2 px-4 py-3 text-left transition-colors ${
@@ -29,9 +32,16 @@ export function EventList({ events, selectedId, now, onSelect }: Props) {
             >
               <div className="flex items-center gap-2">
                 <MethodBadge method={ev.method} />
-                <span className="truncate font-mono text-sm">
+                <span className="min-w-0 flex-1 truncate font-mono text-sm">
                   {requestLine(ev)}
                 </span>
+                {ev.pinned && (
+                  <Pin
+                    size={12}
+                    aria-label="Pinned"
+                    className="shrink-0 text-signal"
+                  />
+                )}
               </div>
               <div className="mt-1.5 flex items-center justify-between text-xs text-muted">
                 <span className="flex items-center gap-2">

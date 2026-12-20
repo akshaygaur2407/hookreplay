@@ -11,6 +11,7 @@ const ev = (o: Partial<HookEvent> = {}): HookEvent => ({
   body_preview: '{"customer":"Acme Corp"}',
   body_truncated: false,
   response_status: 200,
+  pinned: false,
   received_at: "2026-12-12T10:00:00Z",
   source_ip: "10.1.2.3",
   body_size: 24,
@@ -54,5 +55,18 @@ describe("matchesFilters", () => {
   it("combines both filters", () => {
     expect(matchesFilters(ev(), { q: "orders", method: "PUT" })).toBe(false);
     expect(matchesFilters(ev(), { q: "orders", method: "POST" })).toBe(true);
+  });
+});
+
+describe("pinned filter", () => {
+  it("counts as filtering", () => {
+    expect(isFiltering({ q: "", method: "", pinnedOnly: true })).toBe(true);
+    expect(isFiltering({ q: "", method: "", pinnedOnly: false })).toBe(false);
+  });
+
+  it("keeps only pinned requests", () => {
+    const f = { q: "", method: "", pinnedOnly: true };
+    expect(matchesFilters(ev({ pinned: true }), f)).toBe(true);
+    expect(matchesFilters(ev({ pinned: false }), f)).toBe(false);
   });
 });

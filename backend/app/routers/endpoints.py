@@ -33,6 +33,7 @@ EXTEND_BY = timedelta(hours=24)
 MAX_LIFETIME = timedelta(days=7)  # an endpoint can never live longer than this from now
 MIN_EXTENSION = timedelta(minutes=1)  # smaller gains mean it is already at the maximum
 MAX_NAME_LENGTH = 60
+MAX_PINNED_PER_ENDPOINT = 25
 
 
 # ---------------------------------------------------------------------------
@@ -189,12 +190,15 @@ async def extend_endpoint(
     return serialize_endpoint(endpoint)
 
 
-def event_conditions(endpoint_id: int, q: str | None, method: str | None) -> list:
+def event_conditions(
+    endpoint_id: int, q: str | None, method: str | None, pinned: bool = False
+) -> list:
     conditions = [Event.endpoint_id == endpoint_id]
+    if pinned:
+        conditions.append(Event.pinned.is_(True))
     if method:
         conditions.append(Event.method == method)
     if q:
-        # wildcards in the search text (% and _) are escaped, so they match literally
         conditions.append(
             or_(
                 Event.path.icontains(q, autoescape=True),
@@ -212,12 +216,13 @@ async def list_events(
     limit: int = Query(50, ge=1, le=100),
     before: int | None = Query(None, ge=1),
     q: str | None = Query(None, max_length=100),
-    method: str | None = Query(None, pattern=METHOD_PATTERN),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    method: str | None = Query(None, pattern=METHOD_PATTERN),
+    pinned: bool = Query(False),
 ):
     endpoint = await get_owned_endpoint(db, slug, user)
-    conditions = event_conditions(endpoint.id, (q or "").strip() or None, method)
+    conditions = event_conditions(endpoint.id, (q or "").strip() or None, method, pinned)
 
     total = (
         await db.execute(select(func.count()).select_from(Event).where(*conditions))
@@ -504,3 +509,45 @@ async def list_replays(
         .all()
     )
     return [serialize_replay(r) for r in rows]
+
+
+class PinRequest(BaseModel):
+    pinned: bool
+
+
+@router.put("/endpoints/{slug}/events/{event_id}/pin")
+async def pin_event(
+    slug: str,
+    event_id: int,
+    payload: PinRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"pin:{user.id}", 120, 60, "You're pinning too quickly.")
+    endpoint = await get_owned_endpoint(db, slug, user)
+
+    event = (
+        await db.execute(
+            select(Event).where(Event.id == event_id, Event.endpoint_id == endpoint.id)
+        )
+    ).scalar_one_or_none()
+    if event is None:
+        raise HTTPException(status_code=404, detail="Unknown event")
+
+    if payload.pinned and not event.pinned:
+        pinned_count = (
+            await db.execute(
+                select(func.count())
+                .select_from(Event)
+                .where(Event.endpoint_id == endpoint.id, Event.pinned.is_(True))
+            )
+        ).scalar_one()
+        if pinned_count >= MAX_PINNED_PER_ENDPOINT:
+            raise HTTPException(
+                status_code=409,
+                detail=f"You can pin up to {MAX_PINNED_PER_ENDPOINT} requests per endpoint. Unpin one first.",
+            )
+
+    event.pinned = payload.pinned
+    await db.commit()
+    return serialize_event(event)

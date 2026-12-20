@@ -12,6 +12,7 @@ export interface HookEvent {
   body_size: number;
   content_type: string | null;
   response_status: number | null;
+  pinned: Boolean;
 }
 
 export interface Endpoint {

@@ -14,6 +14,7 @@ import {
   Settings,
   Webhook,
   Download,
+  Pin
 } from "lucide-react";
 
 import { ExportDialog } from "../components/ExportDialog";
@@ -31,6 +32,7 @@ import { useEvents } from "../hooks/useEvents";
 import { useNow } from "../hooks/useNow";
 import { expiry } from "../lib/format";
 import type { Endpoint, Page, ReplayResult } from "../lib/types";
+import { isTypingTarget, moveSelection, shortcutAction } from "../lib/shortcuts";
 import { ResponseDialog } from "../components/ResponseDialog";
 import { createEndpoint, deleteEndpoint, getEndpoint, listEndpoints, listReplays } from "../lib/api";
 import { isFiltering, type EventFilters } from "../lib/filters";
@@ -143,12 +145,13 @@ function EndpointView({
   const [search, setSearch] = useState("");
   const [method, setMethod] = useState("");
   const debouncedSearch = useDebounced(search, 300);
+  const [pinnedOnly, setPinnedOnly] = useState(false);
   const filters = useMemo<EventFilters>(
-    () => ({ q: debouncedSearch, method }),
-    [debouncedSearch, method],
+    () => ({ q: debouncedSearch, method, pinnedOnly }),
+    [debouncedSearch, method, pinnedOnly],
   );
   const filtersActive = isFiltering(filters);
-  const typedFilter = search.trim() !== "" || method !== "";
+  const typedFilter = search.trim() !== "" || method !== "" || pinnedOnly;
 
   const {
     events,
@@ -161,6 +164,7 @@ function EndpointView({
     error,
     moreError,
     loadMore,
+    patchEvent
   } = useEvents(endpoint.slug, filters);
   const now = useNow();
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -203,6 +207,40 @@ function EndpointView({
     };
   }, [endpoint.slug, selectedId]);
 
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented) return;
+      if (isTypingTarget(e.target as HTMLElement | null)) return;
+      if (document.querySelector("dialog[open]")) return; // a dialog has the focus
+      const action = shortcutAction(e.key, { ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey });
+      if (!action) return;
+      e.preventDefault();
+
+      if (action === "search") {
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+      const next = moveSelection(
+        events.map((x) => x.id),
+        selectedId,
+        action === "next" ? 1 : -1,
+      );
+      if (next !== null && next !== selectedId) {
+        setSelectedId(next);
+        requestAnimationFrame(() =>
+          document
+            .querySelector(`[data-event-id="${next}"]`)
+            ?.scrollIntoView({ block: "nearest" }),
+        );
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [events, selectedId]);
+
   const selected = events.find((e) => e.id === selectedId) ?? null;
   const exp = expiry(endpoint.expires_at, now);
 
@@ -225,6 +263,7 @@ function EndpointView({
   function clearFilters() {
     setSearch("");
     setMethod("");
+    setPinnedOnly(false);
   }
 
   const countText =
@@ -336,6 +375,7 @@ function EndpointView({
                   className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
                 />
                 <input
+                  ref={searchRef}
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -361,6 +401,19 @@ function EndpointView({
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  aria-pressed={pinnedOnly}
+                  onClick={() => setPinnedOnly((v) => !v)}
+                  title="Show only pinned requests"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${pinnedOnly
+                    ? "border-signal bg-signal/10 text-fg"
+                    : "border-line text-muted hover:bg-raised hover:text-fg"
+                    }`}
+                >
+                  <Pin size={12} />
+                  Pinned
+                </button>
                 {filtering && <Loader2 size={14} className="animate-spin text-muted" />}
                 {typedFilter && (
                   <button
@@ -372,6 +425,10 @@ function EndpointView({
                   </button>
                 )}
               </div>
+              <p className="hidden text-[11px] text-muted lg:block">
+                <kbd className="font-mono">j</kbd> / <kbd className="font-mono">k</kbd> move ·{" "}
+                <kbd className="font-mono">/</kbd> search
+              </p>
             </div>
 
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted">
@@ -427,8 +484,8 @@ function EndpointView({
             )}
             {!hasMore && !filtersActive && total >= MAX_KEPT_REQUESTS && (
               <p className="border-t border-line px-4 py-3 text-xs leading-relaxed text-muted">
-                Each endpoint keeps its newest {MAX_KEPT_REQUESTS} requests. Older ones are
-                removed automatically.
+                Each endpoint keeps its newest {MAX_KEPT_REQUESTS} requests, plus up to 25 you pin.
+                Older ones are removed automatically.
               </p>
             )}
           </div>
@@ -442,6 +499,7 @@ function EndpointView({
                 events={events}
                 results={replays[selected.id] ?? []}
                 onResult={addResult}
+                onEventChange={patchEvent}
               />
             )}
           </div>
