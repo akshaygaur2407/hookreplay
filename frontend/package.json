@@ -11,24 +11,24 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@apollo/client": "^4.3.10",
+    "@apollo/client": "^4.3.12",
     "@tailwindcss/vite": "^4.3.5",
     "graphql": "^16.15.0",
-    "lucide-react": "^1.90.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
+    "react-router-dom": "^7.18.8",
     "rxjs": "^7.8.2",
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "oxlint": "^1.97.0",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.2",
+    "oxlint": "^1.98.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }
 }
