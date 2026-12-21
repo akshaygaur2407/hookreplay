@@ -16,6 +16,7 @@ import {
   Download,
   Pin,
   Send,
+  Target,
 } from "lucide-react";
 
 import { ExportDialog } from "../components/ExportDialog";
@@ -344,7 +345,7 @@ function EndpointView({
             >
               <Send size={15} />
               Forward
-              {endpoint.forward_url && (
+              {(endpoint.forward_url || endpoint.forward_target_id) && (
                 <span
                   className="size-1.5 rounded-full bg-live"
                   title="Forwarding is on"
@@ -726,7 +727,13 @@ export default function Workspace() {
             </p>
           )}
         </div>
-
+        <Link
+          to="/targets"
+          className="mx-3 mt-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted transition-colors hover:bg-raised hover:text-fg"
+        >
+          <Target size={15} />
+          Saved targets
+        </Link>
         <nav aria-label="Endpoints" className="mt-5 min-h-0 flex-1 overflow-y-auto px-3">
           <p className="flex items-center justify-between px-2 pb-2 text-xs text-muted">
             <span>Your endpoints</span>
@@ -839,6 +846,9 @@ export default function Workspace() {
           >
             <Plus size={16} />
           </button>
+          <Link to="/targets" aria-label="Saved targets" className="p-2 text-muted">
+            <Target size={16} />
+          </Link>
           <Link to="/account" aria-label="Account settings" className="p-2 text-muted">
             <Settings size={16} />
           </Link>

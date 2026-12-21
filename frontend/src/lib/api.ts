@@ -1,4 +1,6 @@
-import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig, Account, ForwardAttempt } from "./types";
+import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig, Account, ForwardAttempt,
+  SavedTarget, TargetInput
+ } from "./types";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -63,12 +65,6 @@ export const deleteEndpoint = (slug: string) =>
     method: "DELETE",
   });
 
-export const replayEvent = (slug: string, id: number, target_url: string) =>
-  api<ReplayResult>(`/api/endpoints/${slug}/events/${id}/replay`, {
-    method: "POST",
-    body: JSON.stringify({ target_url }),
-  });
-
 export async function getEventBody(slug: string, id: number): Promise<Uint8Array> {
   const res = await fetch(`${API}/api/endpoints/${slug}/events/${id}/body`, {
     credentials: "include",
@@ -79,7 +75,8 @@ export async function getEventBody(slug: string, id: number): Promise<Uint8Array
 
 export type ChaosRequest = {
   scenario: ChaosScenario;
-  target_url: string;
+  target_url?: string; 
+  target_id?: number;
   delay_s: number;
   jitter_s: number;
   timeout_s: number;
@@ -144,11 +141,32 @@ export const renameEndpoint = (slug: string, name: string) =>
 export const extendEndpoint = (slug: string) =>
   api<Endpoint>(`/api/endpoints/${slug}/extend`, { method: "POST" });
 
-export const setForward = (slug: string, url: string | null) =>
-  api<Endpoint>(`/api/endpoints/${slug}/forward`, {
-    method: "PUT",
-    body: JSON.stringify({ url }),
-  });
-
 export const listForwards = (slug: string, eventId: number) =>
   api<ForwardAttempt[]>(`/api/endpoints/${slug}/events/${eventId}/forwards`);
+
+export type Destination = { target_url: string } | { target_id: number };
+
+export const replayEvent = (slug: string, id: number, destination: Destination) =>
+  api<ReplayResult>(`/api/endpoints/${slug}/events/${id}/replay`, {
+    method: "POST",
+    body: JSON.stringify(destination),
+  });
+
+export const setForward = (slug: string, destination: { url: string | null } | { target_id: number }) =>
+  api<Endpoint>(`/api/endpoints/${slug}/forward`, {
+    method: "PUT",
+    body: JSON.stringify(destination),
+  });
+
+export const listTargets = () => api<SavedTarget[]>("/api/targets");
+
+export const createTarget = (input: TargetInput) =>
+  api<SavedTarget>("/api/targets", { method: "POST", body: JSON.stringify(input) });
+
+export const updateTarget = (id: number, input: TargetInput) =>
+  api<SavedTarget>(`/api/targets/${id}`, { method: "PUT", body: JSON.stringify(input) });
+
+export const deleteTarget = (id: number) =>
+  api<{ deleted: boolean; forwarding_turned_off: number }>(`/api/targets/${id}`, {
+    method: "DELETE",
+  });

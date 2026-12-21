@@ -15,10 +15,12 @@ from sqlalchemy import delete, select
 
 from app import config
 from app.database import SessionLocal
-from app.models import Forward
+from app.models import Forward, SavedTarget
 from app.services import ratelimit
 from app.services.replayer import send_replay
 from app.services.ssrf import UnsafeTarget, validate_target
+from app.services.targets import merge_headers
+from app.services.vault import VaultError, decrypt_headers
 
 log = logging.getLogger("hookreplay.forward")
 
@@ -45,6 +47,7 @@ class ForwardJob:
     method: str
     headers: list[tuple[str, str]]
     body: bytes
+    target_id: int | None = None  # a saved target, looked up again on every delivery
 
 
 def make_job(endpoint, event) -> ForwardJob:
@@ -52,10 +55,11 @@ def make_job(endpoint, event) -> ForwardJob:
         endpoint_id=endpoint.id,
         user_id=endpoint.user_id or 0,
         event_id=event.id,
-        target_url=endpoint.forward_url,
+        target_url=endpoint.forward_url or "",
         method=event.method,
         headers=[(k, v) for k, v in event.headers],
         body=event.body,
+        target_id=endpoint.forward_target_id,
     )
 
 
@@ -141,6 +145,25 @@ async def _record(job: ForwardJob, attempt: int, result: dict) -> None:
         await _prune(db, job.endpoint_id)
 
 
+async def _resolve(job: ForwardJob) -> tuple[list[tuple[str, str]], str | None]:
+    """For a job that points at a saved target: fill in its current URL and read its headers.
+    Returns the custom headers, and a reason when the job can't go ahead."""
+    if job.target_id is None:
+        return [], None
+
+    async with SessionLocal() as db:
+        target = await db.get(SavedTarget, job.target_id)
+    # the target must belong to the endpoint's owner, whatever the stored id says
+    if target is None or target.user_id != job.user_id:
+        return [], "Skipped: the saved target was deleted"
+
+    job.target_url = target.url
+    try:
+        return decrypt_headers(target.headers_enc), None
+    except VaultError:
+        return [], "Skipped: this target's saved headers can't be read. Enter them again under Saved targets"
+
+
 async def _attempt(job: ForwardJob, request) -> tuple[dict, bool]:
     """One try. Returns the result, and whether the target was blocked (blocked is never retried)."""
     try:
@@ -151,13 +174,24 @@ async def _attempt(job: ForwardJob, request) -> tuple[dict, bool]:
 
 
 async def _deliver(job: ForwardJob) -> None:
+    custom, problem = await _resolve(job)
+    if problem:
+        await _record(job, 1, _result(error=problem))
+        return
+
     if not await _allowed(job):
-        await _record(job, 1, _result(error="Skipped: forwarding limit reached"))
+        await _record(
+            job, 1, _result(error="Skipped: too many requests were forwarded in the last minute")
+        )
         return
 
     request = SimpleNamespace(
         method=job.method,
-        headers=[*job.headers, (FORWARDED_HEADER, "1"), (EVENT_ID_HEADER, str(job.event_id))],
+        headers=[
+            *merge_headers(job.headers, custom),
+            (FORWARDED_HEADER, "1"),
+            (EVENT_ID_HEADER, str(job.event_id)),
+        ],
         body=job.body,
     )
     for attempt in range(1, MAX_ATTEMPTS + 1):

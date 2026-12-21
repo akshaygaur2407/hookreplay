@@ -93,6 +93,6 @@ async def capture(
 
     # Runs after the response has gone out. A request that already carries our marker came from
     # a forward (possibly of another endpoint), so forwarding it again could loop.
-    if endpoint.forward_url and request.headers.get(FORWARDED_HEADER) is None:
+    if (endpoint.forward_url or endpoint.forward_target_id) and request.headers.get(FORWARDED_HEADER) is None:
         response.background = BackgroundTask(forward_event, make_job(endpoint, event))
     return response

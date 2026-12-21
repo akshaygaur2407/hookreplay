@@ -39,10 +39,9 @@ export function summarizeForwards(rows: ForwardAttempt[]): { tone: Tone; text: s
   const n = last.attempt;
 
   if (last.error?.startsWith("Skipped")) {
-    return {
-      tone: "warn",
-      text: "Not forwarded: too many requests were forwarded in the last minute.",
-    };
+    // the server gives the reason: the rate limit, a deleted target, unreadable headers
+    const reason = last.error.replace(/^Skipped:\s*/, "");
+    return { tone: "warn", text: `Not forwarded: ${reason}${/[.!?]$/.test(reason) ? "" : "."}` };
   }
   if (last.error?.startsWith("Blocked")) {
     return { tone: "bad", text: `${last.error}. Forwarding only reaches public addresses.` };

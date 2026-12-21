@@ -3,6 +3,7 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import HttpUrl, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +15,8 @@ from app.services.broadcaster import broadcaster
 from app.services.deps import get_current_user
 from app.services.ratelimit import enforce
 from app.services.ssrf import UnsafeTarget
+from app.services.targets import UNREADABLE_MESSAGE, get_owned_target
+from app.services.vault import VaultError, decrypt_headers
 
 router = APIRouter(prefix="/api")
 
@@ -62,9 +65,20 @@ async def start_chaos(
         if len(events) < 2:
             raise HTTPException(400, "Out of order needs at least one earlier request on this endpoint.")
 
+    headers: list[tuple[str, str]] = []
+    if params.target_id is not None:
+        saved = await get_owned_target(db, params.target_id, user)
+        try:
+            headers = decrypt_headers(saved.headers_enc)
+        except VaultError as exc:
+            raise HTTPException(400, UNREADABLE_MESSAGE) from exc
+        params = params.model_copy(
+            update={"target_url": TypeAdapter(HttpUrl).validate_python(saved.url)}
+        )
+
     try:
         run_id = await chaos.start_run(
-            db, user_id=user.id, endpoint_id=endpoint.id, params=params, events=events
+            db, user_id=user.id, endpoint_id=endpoint.id, params=params, events=events, headers=headers
         )
     except UnsafeTarget as exc:
         raise HTTPException(400, str(exc))

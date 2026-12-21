@@ -20,6 +20,7 @@ from app.models import (
     Forward,
     OtpCode,
     Replay,
+    SavedTarget,
     User,
 )
 from app.models.endpoint import utcnow
@@ -398,6 +399,7 @@ async def delete_account(
     await db.execute(delete(Endpoint).where(Endpoint.user_id == user_id))
     await db.execute(delete(OtpCode).where(OtpCode.user_id == user_id))
     await db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
+    await db.execute(delete(SavedTarget).where(SavedTarget.user_id == user_id))
     await db.execute(delete(User).where(User.id == user_id))
     await db.commit()
 
