@@ -35,3 +35,6 @@ CAPTURE_PER_SLUG_PER_MIN = int(os.getenv("CAPTURE_PER_SLUG_PER_MIN", "120"))
 CAPTURE_PER_IP_PER_MIN = int(os.getenv("CAPTURE_PER_IP_PER_MIN", "600"))
 REPLAY_PER_USER_PER_MIN = int(os.getenv("REPLAY_PER_USER_PER_MIN", "30"))
 CREATE_ENDPOINT_PER_HOUR = int(os.getenv("CREATE_ENDPOINT_PER_HOUR", "20"))
+# Fernet key(s) for encrypting saved-target headers. Comma-separated: the first key encrypts,
+# every key can decrypt, which allows rotation. Empty: a key is derived from AUTH_SECRET.
+SECRETS_KEY = os.getenv("SECRETS_KEY", "")

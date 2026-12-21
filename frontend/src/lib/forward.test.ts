@@ -86,6 +86,13 @@ describe("summarizeForwards", () => {
       tone: "warn",
     });
   });
+  
+  it("gives the reason a forward was skipped", () => {
+    expect(summarizeForwards([row(1, null, "Skipped: the saved target was deleted")])).toEqual({
+      tone: "warn",
+      text: "Not forwarded: the saved target was deleted.",
+    });
+  });
 });
 
 describe("shouldPollForwards", () => {

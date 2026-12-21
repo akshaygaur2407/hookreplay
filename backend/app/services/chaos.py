@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,7 @@ from app.models.endpoint import utcnow
 from app.services.broadcaster import broadcaster
 from app.services.replayer import send_replay
 from app.services.ssrf import UnsafeTarget, validate_target
+from app.services.targets import with_custom_headers
 
 log = logging.getLogger("hookreplay.chaos")
 
@@ -39,7 +40,8 @@ class TooManyRuns(Exception):
 
 class ChaosParams(BaseModel):
     scenario: Literal["delay", "duplicate", "out_of_order", "retry"]
-    target_url: HttpUrl
+    target_url: HttpUrl | None = None
+    target_id: int | None = Field(None, ge=1)  # a saved target, which replaces target_url
     delay_s: float = Field(0, ge=0, le=MAX_RUN_SECONDS)  # wait before the first send
     jitter_s: float = Field(0, ge=0, le=MAX_RUN_SECONDS)  # plus a random 0..jitter
     copies: int = Field(2, ge=2, le=10)  # duplicate
@@ -48,6 +50,12 @@ class ChaosParams(BaseModel):
     max_attempts: int = Field(5, ge=2, le=8)  # retry
     backoff_base_s: float = Field(1, ge=0.5, le=30)  # retry
     timeout_s: float = Field(10, ge=0.1, le=30)  # give up waiting for a response
+
+    @model_validator(mode="after")
+    def need_a_target(self):
+        if self.target_url is None and self.target_id is None:
+            raise ValueError("Choose a saved target or enter a URL")
+        return self
 
 
 @dataclass
@@ -179,10 +187,11 @@ class _Ctx:
     """Shared state of one run. A lock serializes DB writes (SQLite dislikes
     concurrent writers) and every write publishes a fresh snapshot to listeners."""
 
-    def __init__(self, run_id: int, target_url: str, timeout: float):
+    def __init__(self, run_id: int, target_url: str, timeout: float, headers: list[tuple[str, str]]):
         self.run_id = run_id
         self.target_url = target_url
         self.timeout = timeout
+        self.headers = headers  # held in memory for this run only, never stored
         self.t0 = time.monotonic()
         self._lock = asyncio.Lock()
 
@@ -229,7 +238,9 @@ class _Ctx:
                 "duration_ms": 0,
             }
         else:
-            result = await send_replay(event, self.target_url, timeout=self.timeout)
+            result = await send_replay(
+                with_custom_headers(event, self.headers), self.target_url, timeout=self.timeout
+            )
 
         await self.update_attempt(
             attempt_id,
@@ -286,8 +297,14 @@ async def _finish(run_id: int, status: str, error: str | None = None) -> None:
         broadcaster.publish(_key(run_id), snapshot)
 
 
-async def _run(run_id: int, p: ChaosParams, plan: list[Planned], attempt_ids: list[int]) -> None:
-    ctx = _Ctx(run_id, str(p.target_url), p.timeout_s)
+async def _run(
+    run_id: int,
+    p: ChaosParams,
+    plan: list[Planned],
+    attempt_ids: list[int],
+    headers: list[tuple[str, str]],
+) -> None:
+    ctx = _Ctx(run_id, str(p.target_url), p.timeout_s, headers)
     try:
         if p.scenario == "retry":
             await _run_retry(ctx, p, plan[0], attempt_ids[0])
@@ -313,6 +330,7 @@ async def start_run(
     endpoint_id: int,
     params: ChaosParams,
     events: list[Event],
+    headers: list[tuple[str, str]] | None = None,
 ) -> int:
     plan = build_plan(params, events)
     check_duration(params, plan)
@@ -351,7 +369,7 @@ async def start_run(
     await db.commit()
 
     run_id = run.id
-    task = asyncio.create_task(_run(run_id, params, plan, [a.id for a in attempts]))
+    task = asyncio.create_task(_run(run_id, params, plan, [a.id for a in attempts], headers or []))
     _active[run_id] = Active(user_id, endpoint_id, task)
     task.add_done_callback(lambda _t: _active.pop(run_id, None))
     return run_id

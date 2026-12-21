@@ -5,6 +5,7 @@ import Login from "./pages/Login";
 import OnboardingPage from "./pages/OnboardingPage";
 import Workspace from "./pages/Workspace";
 import AccountPage from "./pages/AccountPage";
+import TargetsPage from "./pages/TargetsPage";
 
 function Gate() {
   const { user, loading } = useAuth();
@@ -28,6 +29,7 @@ function Gate() {
       <Route path="/app/:slug" element={<Workspace />} />
       <Route path="*" element={<Navigate to="/app" replace />} />
       <Route path="/account" element={<AccountPage />} />
+      <Route path="/targets" element={<TargetsPage />} />
     </Routes>
   );
 }

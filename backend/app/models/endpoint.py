@@ -40,6 +40,7 @@ class Endpoint(Base):
     fail_status: Mapped[int] = mapped_column(Integer, default=500, server_default="500")
     # where every captured request is forwarded; None means forwarding is off
     forward_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    forward_target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     events = relationship(
         "Event",
         back_populates="endpoint",

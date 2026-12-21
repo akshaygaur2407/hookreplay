@@ -22,6 +22,7 @@ export interface Endpoint {
   name: string | null;
   expires_at: string | null;
   forward_url: string | null;
+  forward_target_id: number | null;
 }
 
 export interface ReplayResult {
@@ -31,6 +32,7 @@ export interface ReplayResult {
   target_url: string;
   error: string | null;
   response_body: string | null;
+  created_at: string;
 }
 
 export interface Page<T> {
@@ -107,4 +109,24 @@ export interface ForwardAttempt {
   error: string | null;
   duration_ms: number | null;
   created_at: string;
+}
+
+export interface SavedTarget {
+  id: number;
+  name: string;
+  url: string;
+  headers: { name: string }[]; // names only, the server never sends values
+  unreadable: boolean;
+  created_at: string;
+}
+
+export interface TargetHeaderInput {
+  name: string;
+  value: string | null; // null keeps the saved value
+}
+
+export interface TargetInput {
+  name: string;
+  url: string;
+  headers: TargetHeaderInput[];
 }

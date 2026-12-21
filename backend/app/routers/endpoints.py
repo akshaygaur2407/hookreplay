@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 from sqlalchemy import Text, cast, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,12 @@ from app.services.serializers import serialize_event
 from app.services.slug import generate_slug
 from app.services.ssrf import UnsafeTarget, validate_target
 from app.services.stream import missed_events, parse_cursor
+from app.services.targets import (
+    UNREADABLE_MESSAGE,
+    get_owned_target,
+    with_custom_headers,
+)
+from app.services.vault import VaultError, decrypt_headers
 
 router = APIRouter(prefix="/api")
 
@@ -277,7 +283,14 @@ async def get_event_body(
 
 
 class ReplayRequest(BaseModel):
-    target_url: HttpUrl
+    target_url: HttpUrl | None = None
+    target_id: int | None = Field(None, ge=1)
+
+    @model_validator(mode="after")
+    def exactly_one(self):
+        if (self.target_url is None) == (self.target_id is None):
+            raise ValueError("Send either target_url or target_id")
+        return self
 
 
 @router.post("/endpoints/{slug}/events/{event_id}/replay")
@@ -310,12 +323,23 @@ async def replay_event(
 
     target = str(payload.target_url)
 
+    custom: list[tuple[str, str]] = []
+    if payload.target_id is not None:
+        saved = await get_owned_target(db, payload.target_id, user)
+        target = saved.url
+        try:
+            custom = decrypt_headers(saved.headers_enc)
+        except VaultError as exc:
+            raise HTTPException(status_code=400, detail=UNREADABLE_MESSAGE) from exc
+    else:
+        target = str(payload.target_url)
+
     try:
         await validate_target(target)
     except UnsafeTarget as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    result = await send_replay(event, target)
+    result = await send_replay(with_custom_headers(event, custom), target)
 
     replay = Replay(
         event_id=event.id,
@@ -398,6 +422,7 @@ def serialize_endpoint(endpoint: Endpoint) -> dict:
         "url": f"{PUBLIC_BASE_URL}/h/{endpoint.slug}",
         "expires_at": endpoint.expires_at.isoformat() + "Z",
         "forward_url": endpoint.forward_url,
+        "forward_target_id": endpoint.forward_target_id,
     }
 
 
@@ -558,6 +583,13 @@ async def pin_event(
 
 class ForwardConfig(BaseModel):
     url: str | None = Field(None, max_length=2048)
+    target_id: int | None = Field(None, ge=1)
+
+    @model_validator(mode="after")
+    def not_both(self):
+        if (self.url or "").strip() and self.target_id is not None:
+            raise ValueError("Choose a saved target or a URL, not both")
+        return self
 
 
 def serialize_forward(f: Forward) -> dict:
@@ -593,14 +625,24 @@ async def set_forward(
     await enforce(f"forward-config:{user.id}", 30, 60, "You're changing settings too quickly.")
     endpoint = await get_owned_endpoint(db, slug, user)
 
-    url = (payload.url or "").strip() or None  # blank or null turns forwarding off
-    if url:
+    if payload.target_id is not None:
+        saved = await get_owned_target(db, payload.target_id, user)
         try:
-            await validate_forward_target(url)
+            await validate_forward_target(saved.url)
         except UnsafeTarget as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        endpoint.forward_target_id = saved.id
+        endpoint.forward_url = None
+    else:
+        url = (payload.url or "").strip() or None  # blank or null turns forwarding off
+        if url:
+            try:
+                await validate_forward_target(url)
+            except UnsafeTarget as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        endpoint.forward_url = url
+        endpoint.forward_target_id = None
 
-    endpoint.forward_url = url
     await db.commit()
     return serialize_endpoint(endpoint)
 

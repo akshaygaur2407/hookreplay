@@ -3,6 +3,7 @@ from app.models.endpoint import Endpoint
 from app.models.event import Event
 from app.models.forward import Forward
 from app.models.replay import Replay
+from app.models.target import SavedTarget
 from app.models.user import AuthSession, OtpCode, User
 
 __all__ = [
@@ -14,5 +15,6 @@ __all__ = [
     "Forward",
     "OtpCode",
     "Replay",
-    "User"
+    "SavedTarget",
+    "User",
 ]

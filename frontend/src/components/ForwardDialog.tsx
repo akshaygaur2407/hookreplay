@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Loader2, X } from "lucide-react";
 
+import { useTargets } from "../hooks/useTargets";
 import { setForward } from "../lib/api";
 import type { Endpoint } from "../lib/types";
+import { TargetPicker } from "./TargetPicker";
 
 export function ForwardDialog({
   endpoint,
@@ -17,28 +19,33 @@ export function ForwardDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [value, setValue] = useState(endpoint.forward_url ?? "");
+  const { targets, error: targetsError } = useTargets(open);
+  const [targetId, setTargetId] = useState<number | null>(endpoint.forward_target_id);
+  const [url, setUrl] = useState(endpoint.forward_url ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const forwarding = Boolean(endpoint.forward_url || endpoint.forward_target_id);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
-      setValue(endpoint.forward_url ?? "");
+      setTargetId(endpoint.forward_target_id);
+      setUrl(endpoint.forward_url ?? "");
       setError(null);
       dialog.showModal();
       bodyRef.current?.focus({ preventScroll: true });
     } else if (!open && dialog.open) {
       dialog.close();
     }
-  }, [open, endpoint.forward_url]);
+  }, [open, endpoint.forward_url, endpoint.forward_target_id]);
 
-  async function save(url: string | null) {
+  async function save(destination: { url: string | null } | { target_id: number }) {
     setBusy(true);
     setError(null);
     try {
-      onSaved(await setForward(endpoint.slug, url));
+      onSaved(await setForward(endpoint.slug, destination));
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -49,7 +56,8 @@ export function ForwardDialog({
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    void save(value.trim() === "" ? null : value.trim());
+    if (targetId !== null) void save({ target_id: targetId });
+    else void save({ url: url.trim() === "" ? null : url.trim() });
   }
 
   return (
@@ -86,18 +94,16 @@ export function ForwardDialog({
           </div>
 
           <div className="mt-4">
-            <label htmlFor="forward-url" className="text-xs font-medium text-muted">
-              Forward to
-            </label>
-            <input
-              id="forward-url"
-              type="url"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
+            <TargetPicker
+              idPrefix="forward"
+              label="Forward to"
+              targets={targets}
+              targetsError={targetsError}
+              targetId={targetId}
+              onTargetId={setTargetId}
+              url={url}
+              onUrl={setUrl}
               placeholder="https://staging.example.com/webhooks"
-              autoComplete="off"
-              spellCheck={false}
-              className="mt-1 w-full rounded-lg border border-line bg-raised px-3 py-2 font-mono text-sm text-fg placeholder:text-muted focus:border-signal focus:outline-none"
             />
           </div>
 
@@ -124,10 +130,10 @@ export function ForwardDialog({
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-line bg-raised/40 px-5 py-3">
-          {endpoint.forward_url ? (
+          {forwarding ? (
             <button
               type="button"
-              onClick={() => void save(null)}
+              onClick={() => void save({ url: null })}
               disabled={busy}
               className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium text-bad transition-colors hover:bg-bad/10 disabled:opacity-60"
             >

@@ -20,6 +20,8 @@ import type {
   ChaosSnapshot,
   HookEvent,
 } from "../lib/types";
+import { useTargets } from "../hooks/useTargets";
+import { TargetPicker } from "./TargetPicker";
 
 /* ---------- helpers ---------- */
 
@@ -325,6 +327,8 @@ export function ChaosPanel({ slug, event }: { slug: string; event: HookEvent }) 
   const [error, setError] = useState<string | null>(null);
   const [runId, setRunId] = useState<number | null>(null);
   const [history, setHistory] = useState<ChaosRun[]>([]);
+  const [targetId, setTargetId] = useState<number | null>(null);
+  const { targets, error: targetsError } = useTargets();
 
   const { snapshot, error: streamError } = useChaosRun(runId);
   const status = snapshot?.run.status;
@@ -355,18 +359,19 @@ export function ChaosPanel({ slug, event }: { slug: string; event: HookEvent }) 
   async function start() {
     setError(null);
     const url = target.trim();
-    if (!url) {
-      setError("Enter the URL to send to.");
+    if (targetId === null && !url) {
+      setError("Choose a saved target or enter the URL to send to.");
       return;
     }
 
     const body: ChaosRequest = {
       scenario,
-      target_url: url,
+      ...(targetId !== null ? { target_id: targetId } : { target_url: url }),
       delay_s: num("delay_s"),
       jitter_s: num("jitter_s"),
       timeout_s: num("timeout_s"),
     };
+    if (targetId === null) saveTarget(url);
     if (scenario === "duplicate") {
       body.copies = num("copies");
       body.spacing_ms = num("spacing_ms");
@@ -436,9 +441,8 @@ export function ChaosPanel({ slug, event }: { slug: string; event: HookEvent }) 
                   role="radio"
                   aria-checked={active}
                   onClick={() => setScenario(s.id)}
-                  className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
-                    active ? "border-signal bg-signal/10" : "border-line hover:bg-raised"
-                  }`}
+                  className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${active ? "border-signal bg-signal/10" : "border-line hover:bg-raised"
+                    }`}
                 >
                   <Icon size={18} className={active ? "mt-0.5 text-signal" : "mt-0.5 text-muted"} />
                   <span>
@@ -451,9 +455,15 @@ export function ChaosPanel({ slug, event }: { slug: string; event: HookEvent }) 
           </div>
 
           <div>
-            <label htmlFor="chaos-target" className="text-xs font-medium text-muted">
-              Send to
-            </label>
+            <TargetPicker
+              idPrefix="chaos"
+              targets={targets}
+              targetsError={targetsError}
+              targetId={targetId}
+              onTargetId={setTargetId}
+              url={target}
+              onUrl={setTarget}
+            />
             <input
               id="chaos-target"
               type="url"
@@ -530,9 +540,8 @@ export function ChaosPanel({ slug, event }: { slug: string; event: HookEvent }) 
                 <button
                   type="button"
                   onClick={() => setRunId(r.id)}
-                  className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-raised ${
-                    r.id === runId ? "bg-raised" : ""
-                  }`}
+                  className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-raised ${r.id === runId ? "bg-raised" : ""
+                    }`}
                 >
                   <span className="truncate text-fg">{SCENARIO_TITLE[r.scenario]}</span>
                   <span className="shrink-0 text-xs capitalize text-muted">
