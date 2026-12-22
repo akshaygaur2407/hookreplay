@@ -1,5 +1,5 @@
 import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig, Account, ForwardAttempt,
-  SavedTarget, TargetInput
+  SavedTarget, TargetInput, Timeline
  } from "./types";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -170,3 +170,6 @@ export const deleteTarget = (id: number) =>
   api<{ deleted: boolean; forwarding_turned_off: number }>(`/api/targets/${id}`, {
     method: "DELETE",
   });
+
+export const getTimeline = (slug: string, eventId: number) =>
+  api<Timeline>(`/api/endpoints/${slug}/events/${eventId}/timeline`);

@@ -24,6 +24,7 @@ from app.services.serializers import serialize_event
 from app.services.slug import generate_slug
 from app.services.ssrf import UnsafeTarget, validate_target
 from app.services.stream import missed_events, parse_cursor
+from app.services.timeline import MAX_CHAOS, MAX_FORWARDS, MAX_REPLAYS, build_timeline
 from app.services.targets import (
     UNREADABLE_MESSAGE,
     get_owned_target,
@@ -676,3 +677,75 @@ async def list_forwards(
         .all()
     )
     return [serialize_forward(r) for r in rows]
+
+
+@router.get("/endpoints/{slug}/events/{event_id}/timeline")
+async def event_timeline(
+    slug: str,
+    event_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    endpoint = await get_owned_endpoint(db, slug, user)
+    event = (
+        await db.execute(
+            select(Event).where(Event.id == event_id, Event.endpoint_id == endpoint.id)
+        )
+    ).scalar_one_or_none()
+    if event is None:
+        raise HTTPException(status_code=404, detail="Unknown event")
+
+    # one row more than shown, to know whether the newest-only cut dropped anything
+    replays = (
+        (
+            await db.execute(
+                select(Replay)
+                .where(Replay.event_id == event.id)
+                .order_by(Replay.id.desc())
+                .limit(MAX_REPLAYS + 1)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    forwards = (
+        (
+            await db.execute(
+                select(Forward)
+                .where(Forward.endpoint_id == endpoint.id, Forward.event_id == event.id)
+                .order_by(Forward.id.desc())
+                .limit(MAX_FORWARDS + 1)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    chaos_rows = (
+        await db.execute(
+            select(ChaosAttempt, ChaosRun)
+            .join(ChaosRun, ChaosRun.id == ChaosAttempt.run_id)
+            .where(
+                ChaosRun.endpoint_id == endpoint.id,
+                ChaosAttempt.event_id == event.id,
+                ChaosAttempt.sent_at_ms.is_not(None),
+            )
+            .order_by(ChaosAttempt.id.desc())
+            .limit(MAX_CHAOS + 1)
+        )
+    ).all()
+
+    truncated = (
+        len(replays) > MAX_REPLAYS or len(forwards) > MAX_FORWARDS or len(chaos_rows) > MAX_CHAOS
+    )
+    items = build_timeline(
+        event,
+        list(replays[:MAX_REPLAYS]),
+        list(forwards[:MAX_FORWARDS]),
+        [(attempt, run) for attempt, run in chaos_rows[:MAX_CHAOS]],
+    )
+    return {
+        "event_id": event.id,
+        "received_at": event.received_at.isoformat() + "Z",
+        "truncated": truncated,
+        "items": items,
+    }

@@ -130,3 +130,23 @@ export interface TargetInput {
   url: string;
   headers: TargetHeaderInput[];
 }
+
+export interface TimelineItem {
+  key: string;
+  kind: "received" | "forward" | "replay" | "chaos";
+  at: string;
+  title: string;
+  detail: string | null;
+  status_code: number | null;
+  ok: boolean | null; // true for a 2xx answer, null when it doesn't apply or was skipped
+  error: string | null;
+  attempt: number | null;
+  duration_ms: number | null;
+}
+
+export interface Timeline {
+  event_id: number;
+  received_at: string;
+  truncated: boolean;
+  items: TimelineItem[];
+}

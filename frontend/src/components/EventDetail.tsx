@@ -12,8 +12,9 @@ import { CurlButton } from "./CurlButton";
 import { ComparePanel } from "./ComparePanel";
 import { PinButton } from "./PinButton";
 import { ForwardPanel } from "./ForwardPanel";
+import { TimelinePanel } from "./TimelinePanel";
 
-type Tab = "body" | "headers" | "signature" | "replay" | "chaos" | "compare" | "forward";
+type Tab = "body" | "headers" | "signature" | "replay" | "chaos" | "compare" | "forward" | "timeline";
 
 interface Props {
   slug: string;
@@ -68,6 +69,7 @@ export function EventDetail({ slug, event, events, results, onResult, onEventCha
     { id: "chaos", label: "Chaos" },
     { id: "compare", label: "Compare" },
     { id: "forward", label: "Forward" },
+    { id: "timeline", label: "Timeline" },
   ];
 
   return (
@@ -192,6 +194,7 @@ export function EventDetail({ slug, event, events, results, onResult, onEventCha
         {tab === "chaos" && <ChaosPanel slug={slug} event={event} />}
         {tab === "compare" && <ComparePanel slug={slug} event={event} events={events} />}
         {tab === "forward" && <ForwardPanel slug={slug} event={event} />}
+        {tab === "timeline" && <TimelinePanel slug={slug} event={event} />}
       </div>
     </div>
   );
