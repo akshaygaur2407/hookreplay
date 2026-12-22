@@ -24,12 +24,12 @@ from app.services.serializers import serialize_event
 from app.services.slug import generate_slug
 from app.services.ssrf import UnsafeTarget, validate_target
 from app.services.stream import missed_events, parse_cursor
-from app.services.timeline import MAX_CHAOS, MAX_FORWARDS, MAX_REPLAYS, build_timeline
 from app.services.targets import (
     UNREADABLE_MESSAGE,
     get_owned_target,
     with_custom_headers,
 )
+from app.services.timeline import MAX_CHAOS, MAX_FORWARDS, MAX_REPLAYS, build_timeline
 from app.services.vault import VaultError, decrypt_headers
 
 router = APIRouter(prefix="/api")
