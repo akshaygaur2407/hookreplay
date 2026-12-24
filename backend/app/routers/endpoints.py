@@ -11,7 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import config
 from app.database import SessionLocal, get_db
-from app.models import ChaosAttempt, ChaosRun, Endpoint, Event, Forward, Replay, User, SharedLink
+from app.models import (
+    ChaosAttempt,
+    ChaosRun,
+    Endpoint,
+    Event,
+    Forward,
+    Replay,
+    SharedLink,
+    User,
+)
 from app.models.endpoint import utcnow
 from app.services import chaos
 from app.services.broadcaster import broadcaster

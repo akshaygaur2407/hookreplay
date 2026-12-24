@@ -24,8 +24,8 @@ from app.models import (
     Forward,
     OtpCode,
     Replay,
+    SharedLink,
     User,
-    SharedLink
 )
 from app.models.endpoint import utcnow
 

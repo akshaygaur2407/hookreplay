@@ -27,9 +27,7 @@ def redact_headers(
 ) -> list[list[str]]:
     out: list[list[str]] = []
     for name, value in headers:
-        if secrets and SECRET_HEADER.search(name):
-            value = REDACTED
-        elif hide_ips and IP_HEADER.match(name):
+        if secrets and SECRET_HEADER.search(name) or hide_ips and IP_HEADER.match(name):
             value = REDACTED
         out.append([name, value])
     return out
