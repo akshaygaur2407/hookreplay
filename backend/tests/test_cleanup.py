@@ -46,7 +46,7 @@ async def test_dry_run_reports_but_deletes_nothing(alice):
 
     summary = await cleanup_once(dry_run=True)
 
-    assert summary == {"endpoints": 1, "events": 2, "sessions": 1, "otps": 1, "unverified_users": 1}
+    assert summary == {"endpoints": 1, "events": 2, "sessions": 1, "otps": 1, "unverified_users": 1, "shares": 0}
     after = (await count(Endpoint), await count(Event), await count(User), await count(AuthSession))
     assert after == before
 
@@ -55,7 +55,7 @@ async def test_removes_only_what_is_past_its_grace_period(alice):
     await seed(alice)
 
     summary = await cleanup_once()
-    assert summary == {"endpoints": 1, "events": 2, "sessions": 1, "otps": 1, "unverified_users": 1}
+    assert summary == {"endpoints": 1, "events": 2, "sessions": 1, "otps": 1, "unverified_users": 1, "shares": 0}
 
     async with SessionLocal() as db:
         slugs = set((await db.execute(select(Endpoint.slug))).scalars())
@@ -72,5 +72,5 @@ async def test_cleanup_is_idempotent(alice):
     await cleanup_once()
 
     assert await cleanup_once() == {
-        "endpoints": 0, "events": 0, "sessions": 0, "otps": 0, "unverified_users": 0,
+        "endpoints": 0, "events": 0, "sessions": 0, "otps": 0, "unverified_users": 0, "shares": 0,
     }

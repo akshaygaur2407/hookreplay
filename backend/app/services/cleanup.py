@@ -25,6 +25,7 @@ from app.models import (
     OtpCode,
     Replay,
     User,
+    SharedLink
 )
 from app.models.endpoint import utcnow
 
@@ -72,6 +73,7 @@ async def purge_expired_endpoints(db: AsyncSession, dry_run: bool) -> dict:
         await db.execute(delete(Replay).where(Replay.event_id.in_(event_ids)))
         removed = await db.execute(delete(Event).where(Event.endpoint_id.in_(ids)))
         await db.execute(delete(Endpoint).where(Endpoint.id.in_(ids)))
+        await db.execute(delete(SharedLink).where(SharedLink.endpoint_id.in_(ids)))
         await db.commit()
 
         endpoints += len(ids)
@@ -79,11 +81,11 @@ async def purge_expired_endpoints(db: AsyncSession, dry_run: bool) -> dict:
     return {"endpoints": endpoints, "events": events}
 
 
-async def purge_sessions(db: AsyncSession, dry_run: bool) -> int:
+async def purge_shares(db: AsyncSession, dry_run: bool) -> int:
     now = utcnow()
     if dry_run:
-        return await _count(db, AuthSession, AuthSession.expires_at < now)
-    result = await db.execute(delete(AuthSession).where(AuthSession.expires_at < now))
+        return await _count(db, SharedLink, SharedLink.expires_at < now)
+    result = await db.execute(delete(SharedLink).where(SharedLink.expires_at < now))
     await db.commit()
     return result.rowcount or 0
 
@@ -119,7 +121,7 @@ async def cleanup_once(dry_run: bool = False) -> dict:
         summary = {
             "endpoints": expired["endpoints"],
             "events": expired["events"],
-            "sessions": await purge_sessions(db, dry_run),
+            "shares": await purge_shares(db, dry_run),
             "otps": await purge_otps(db, dry_run),
             "unverified_users": await purge_unverified_users(db, dry_run),
         }

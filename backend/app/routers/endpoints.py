@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import config
 from app.database import SessionLocal, get_db
-from app.models import ChaosAttempt, ChaosRun, Endpoint, Event, Forward, Replay, User
+from app.models import ChaosAttempt, ChaosRun, Endpoint, Event, Forward, Replay, User, SharedLink
 from app.models.endpoint import utcnow
 from app.services import chaos
 from app.services.broadcaster import broadcaster
@@ -476,6 +476,7 @@ async def delete_endpoint(
     await db.execute(delete(Event).where(Event.endpoint_id == endpoint.id))
 
     await db.delete(endpoint)
+    await db.execute(delete(SharedLink).where(SharedLink.endpoint_id == endpoint.id))
     await db.commit()
 
     return {"deleted": True}

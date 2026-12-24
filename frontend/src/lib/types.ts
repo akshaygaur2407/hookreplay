@@ -150,3 +150,57 @@ export interface Timeline {
   truncated: boolean;
   items: TimelineItem[];
 }
+
+export type ShareExpiry = "1h" | "24h" | "7d";
+
+export interface ShareOptions {
+  expires_in: ShareExpiry;
+  redact_secrets: boolean;
+  include_ip: boolean;
+  include_body: boolean;
+}
+
+export interface ShareSummary {
+  id: number;
+  created_at: string;
+  expires_at: string;
+  redact_secrets: boolean;
+  include_ip: boolean;
+  include_body: boolean;
+  views: number;
+  last_viewed_at: string | null;
+}
+
+export interface ShareCreated extends ShareSummary {
+  url: string; // returned once, when the link is created
+}
+
+export interface MyShare extends ShareSummary {
+  event_id: number;
+  method: string | null;
+  path: string | null;
+  endpoint_slug: string | null;
+  endpoint_label: string;
+  available: boolean;
+}
+
+export type SharedBody =
+  | { kind: "text"; size: number; text: string; truncated: boolean }
+  | { kind: "binary"; size: number }
+  | { kind: "empty"; size: number }
+  | { kind: "hidden"; size: number };
+
+export interface SharedView {
+  method: string;
+  path: string;
+  query_string: string;
+  received_at: string;
+  content_type: string | null;
+  answered_with: number | null;
+  headers: [string, string][];
+  body: SharedBody;
+  expires_at: string;
+  redacted_secrets: boolean;
+  includes_ip: boolean;
+  source_ip?: string | null;
+}

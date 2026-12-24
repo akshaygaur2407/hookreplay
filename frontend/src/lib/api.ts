@@ -1,5 +1,5 @@
 import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig, Account, ForwardAttempt,
-  SavedTarget, TargetInput, Timeline
+  SavedTarget, TargetInput, Timeline, ShareSummary, ShareOptions, ShareCreated, MyShare, SharedView
  } from "./types";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -173,3 +173,24 @@ export const deleteTarget = (id: number) =>
 
 export const getTimeline = (slug: string, eventId: number) =>
   api<Timeline>(`/api/endpoints/${slug}/events/${eventId}/timeline`);
+
+export const createShare = (slug: string, eventId: number, options: ShareOptions) =>
+  api<ShareCreated>(`/api/endpoints/${slug}/events/${eventId}/shares`, {
+    method: "POST",
+    body: JSON.stringify(options),
+  });
+
+export const listEventShares = (slug: string, eventId: number) =>
+  api<ShareSummary[]>(`/api/endpoints/${slug}/events/${eventId}/shares`);
+
+export const listShares = () => api<MyShare[]>("/api/shares");
+
+export const revokeShare = (id: number) =>
+  api<{ revoked: boolean }>(`/api/shares/${id}`, { method: "DELETE" });
+
+export const revokeAllShares = () =>
+  api<{ revoked: number }>("/api/shares", { method: "DELETE" });
+
+// the token goes in the body, not the URL, so it never lands in the server's access logs
+export const getSharedView = (token: string) =>
+  api<SharedView>("/api/shared/view", { method: "POST", body: JSON.stringify({ token }) });

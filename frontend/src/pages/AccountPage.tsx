@@ -9,6 +9,7 @@ import { useAuth } from "../hooks/useAuth";
 import { changePassword, getAccount, signOutEverywhere } from "../lib/api";
 import { validateNewPassword } from "../lib/password";
 import type { Account } from "../lib/types";
+import { SharedLinksCard } from "../components/SharedLinksCard";
 
 const inputClass =
   "mt-1 w-full rounded-lg border border-line bg-raised px-3 py-2 text-sm text-fg focus:border-signal focus:outline-none";
@@ -259,7 +260,7 @@ export default function AccountPage() {
             Sign out everywhere
           </button>
         </Card>
-
+        <SharedLinksCard />
         <Card
           danger
           title="Delete account"

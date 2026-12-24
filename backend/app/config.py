@@ -38,3 +38,5 @@ CREATE_ENDPOINT_PER_HOUR = int(os.getenv("CREATE_ENDPOINT_PER_HOUR", "20"))
 # Fernet key(s) for encrypting saved-target headers. Comma-separated: the first key encrypts,
 # every key can decrypt, which allows rotation. Empty: a key is derived from AUTH_SECRET.
 SECRETS_KEY = os.getenv("SECRETS_KEY", "")
+# Where the web app is served. Share links are built from it, so set it in production.
+PUBLIC_APP_URL = os.getenv("PUBLIC_APP_URL", "http://localhost:5173").rstrip("/")
