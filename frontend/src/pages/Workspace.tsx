@@ -17,6 +17,7 @@ import {
   Pin,
   Send,
   Target,
+  Braces
 } from "lucide-react";
 
 import { ExportDialog } from "../components/ExportDialog";
@@ -39,6 +40,7 @@ import { isTypingTarget, moveSelection, shortcutAction } from "../lib/shortcuts"
 import { ResponseDialog } from "../components/ResponseDialog";
 import { createEndpoint, deleteEndpoint, getEndpoint, listEndpoints, listReplays } from "../lib/api";
 import { isFiltering, type EventFilters } from "../lib/filters";
+import { activeField, fieldProblem, type FieldOp } from "../lib/fieldPath";
 
 
 // keep in sync with MAX_EVENTS_PER_ENDPOINT in backend/app/services/retention.py
@@ -149,13 +151,29 @@ function EndpointView({
   const [method, setMethod] = useState("");
   const debouncedSearch = useDebounced(search, 300);
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [forwardOpen, setForwardOpen] = useState(false);
+  const [fieldOpen, setFieldOpen] = useState(false);
+  const [fieldPath, setFieldPath] = useState("");
+  const [fieldOp, setFieldOp] = useState<FieldOp>("equals");
+  const [fieldValue, setFieldValue] = useState("");
+  const debouncedPath = useDebounced(fieldPath, 300);
+  const debouncedValue = useDebounced(fieldValue, 300);
+
+  // only a complete, valid filter is sent to the server
+  const field = useMemo(
+    () => activeField({ path: debouncedPath, op: fieldOp, value: debouncedValue }),
+    [debouncedPath, fieldOp, debouncedValue],
+  );
+  const fieldHint = fieldProblem({ path: fieldPath, op: fieldOp, value: fieldValue });
+
   const filters = useMemo<EventFilters>(
-    () => ({ q: debouncedSearch, method, pinnedOnly }),
-    [debouncedSearch, method, pinnedOnly],
+    () => ({ q: debouncedSearch, method, pinnedOnly, field }),
+    [debouncedSearch, method, pinnedOnly, field],
   );
   const filtersActive = isFiltering(filters);
-  const typedFilter = search.trim() !== "" || method !== "" || pinnedOnly;
-  const [forwardOpen, setForwardOpen] = useState(false);
+  const typedFilter =
+    search.trim() !== "" || method !== "" || pinnedOnly || fieldPath.trim() !== "";
+
   const {
     events,
     total,
@@ -166,8 +184,9 @@ function EndpointView({
     live,
     error,
     moreError,
+    searchInfo,
     loadMore,
-    patchEvent
+    patchEvent,
   } = useEvents(endpoint.slug, filters);
   const now = useNow();
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -267,6 +286,9 @@ function EndpointView({
     setSearch("");
     setMethod("");
     setPinnedOnly(false);
+    setFieldPath("");
+    setFieldValue("");
+    setFieldOp("equals");
   }
 
   const countText =
@@ -433,6 +455,19 @@ function EndpointView({
                   <Pin size={12} />
                   Pinned
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={fieldOpen || fieldPath !== ""}
+                  onClick={() => setFieldOpen((v) => !v)}
+                  title="Match a field inside the JSON body"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${fieldOpen || fieldPath !== ""
+                    ? "border-signal bg-signal/10 text-fg"
+                    : "border-line text-muted hover:bg-raised hover:text-fg"
+                    }`}
+                >
+                  <Braces size={12} />
+                  JSON field
+                </button>
                 {filtering && <Loader2 size={14} className="animate-spin text-muted" />}
                 {typedFilter && (
                   <button
@@ -448,6 +483,48 @@ function EndpointView({
                 <kbd className="font-mono">j</kbd> / <kbd className="font-mono">k</kbd> move ·{" "}
                 <kbd className="font-mono">/</kbd> search
               </p>
+              {(fieldOpen || fieldPath !== "") && (
+                <div className="space-y-2 rounded-lg border border-line bg-raised/40 p-2.5">
+                  <input
+                    value={fieldPath}
+                    onChange={(e) => setFieldPath(e.target.value)}
+                    placeholder="data.object.id"
+                    aria-label="JSON field path"
+                    maxLength={200}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full rounded-lg border border-line bg-raised px-3 py-1.5 font-mono text-xs text-fg placeholder:text-muted focus:border-signal focus:outline-none"
+                  />
+                  <div className="flex gap-2">
+                    <select
+                      value={fieldOp}
+                      onChange={(e) => setFieldOp(e.target.value as FieldOp)}
+                      aria-label="How to compare"
+                      className="rounded-lg border border-line bg-raised px-2 py-1.5 text-xs text-fg focus:border-signal focus:outline-none"
+                    >
+                      <option value="equals">equals</option>
+                      <option value="contains">contains</option>
+                      <option value="exists">exists</option>
+                    </select>
+                    {fieldOp !== "exists" && (
+                      <input
+                        value={fieldValue}
+                        onChange={(e) => setFieldValue(e.target.value)}
+                        placeholder="ch_123"
+                        aria-label="Value to compare with"
+                        maxLength={200}
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="min-w-0 flex-1 rounded-lg border border-line bg-raised px-3 py-1.5 font-mono text-xs text-fg placeholder:text-muted focus:border-signal focus:outline-none"
+                      />
+                    )}
+                  </div>
+                  <p className={`text-[11px] leading-relaxed ${fieldHint ? "text-warn" : "text-muted"}`}>
+                    {fieldHint ??
+                      "Use the paths from the Compare tab. items[*].sku looks in every list item, numbers match as numbers, and equals is case-sensitive."}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted">
@@ -462,6 +539,12 @@ function EndpointView({
                 <Download size={13} />
                 Export
               </button>
+              {searchInfo && !searchInfo.complete && (
+                <p className="border-b border-line px-4 py-2 text-xs leading-relaxed text-warn">
+                  Only the newest {searchInfo.scanned} requests were searched, because their bodies
+                  are large. Older matches may exist.
+                </p>
+              )}
             </div>
 
             {error && (

@@ -1,6 +1,7 @@
 import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig, Account, ForwardAttempt,
   SavedTarget, TargetInput, Timeline, ShareSummary, ShareOptions, ShareCreated, MyShare, SharedView
  } from "./types";
+import type { FieldFilter } from "./fieldPath";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -36,13 +37,24 @@ export const createEndpoint = () => api<Endpoint>("/api/endpoints", { method: "P
 
 export const listEvents = (
   slug: string,
-  opts: { before?: number; q?: string; method?: string; pinned?: boolean } = {},
+  opts: {
+    before?: number;
+    q?: string;
+    method?: string;
+    pinned?: boolean;
+    field?: FieldFilter | null;
+  } = {},
 ) => {
   const params = new URLSearchParams({ limit: "50" });
   if (opts.before) params.set("before", String(opts.before));
   if (opts.q?.trim()) params.set("q", opts.q.trim());
   if (opts.method) params.set("method", opts.method);
   if (opts.pinned) params.set("pinned", "true");
+  if (opts.field) {
+    params.set("field", opts.field.path);
+    params.set("op", opts.field.op);
+    if (opts.field.op !== "exists") params.set("value", opts.field.value);
+  }
   return api<Page<HookEvent>>(`/api/endpoints/${slug}/events?${params}`);
 };
 
