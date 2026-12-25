@@ -21,6 +21,7 @@ from app.models import (
     OtpCode,
     Replay,
     SavedTarget,
+    SharedLink,
     User,
 )
 from app.models.endpoint import utcnow
@@ -393,13 +394,14 @@ async def delete_account(
     # children first: SQLite doesn't enforce ON DELETE CASCADE, and MySQL enforces the order
     await db.execute(delete(ChaosAttempt).where(ChaosAttempt.run_id.in_(run_ids)))
     await db.execute(delete(ChaosRun).where(ChaosRun.user_id == user_id))
+    await db.execute(delete(Forward).where(Forward.endpoint_id.in_(endpoint_ids)))
+    await db.execute(delete(SharedLink).where(SharedLink.user_id == user_id))
     await db.execute(delete(Replay).where(Replay.event_id.in_(event_ids)))
     await db.execute(delete(Event).where(Event.endpoint_id.in_(endpoint_ids)))
-    await db.execute(delete(Forward).where(Forward.endpoint_id.in_(endpoint_ids)))
     await db.execute(delete(Endpoint).where(Endpoint.user_id == user_id))
+    await db.execute(delete(SavedTarget).where(SavedTarget.user_id == user_id))
     await db.execute(delete(OtpCode).where(OtpCode.user_id == user_id))
     await db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
-    await db.execute(delete(SavedTarget).where(SavedTarget.user_id == user_id))
     await db.execute(delete(User).where(User.id == user_id))
     await db.commit()
 

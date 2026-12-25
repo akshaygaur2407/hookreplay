@@ -11,7 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import config
 from app.database import SessionLocal, get_db
-from app.models import ChaosAttempt, ChaosRun, Endpoint, Event, Forward, Replay, User
+from app.models import (
+    ChaosAttempt,
+    ChaosRun,
+    Endpoint,
+    Event,
+    Forward,
+    Replay,
+    SharedLink,
+    User,
+)
 from app.models.endpoint import utcnow
 from app.services import chaos
 from app.services.broadcaster import broadcaster
@@ -29,6 +38,7 @@ from app.services.targets import (
     get_owned_target,
     with_custom_headers,
 )
+from app.services.timeline import MAX_CHAOS, MAX_FORWARDS, MAX_REPLAYS, build_timeline
 from app.services.vault import VaultError, decrypt_headers
 
 router = APIRouter(prefix="/api")
@@ -475,6 +485,7 @@ async def delete_endpoint(
     await db.execute(delete(Event).where(Event.endpoint_id == endpoint.id))
 
     await db.delete(endpoint)
+    await db.execute(delete(SharedLink).where(SharedLink.endpoint_id == endpoint.id))
     await db.commit()
 
     return {"deleted": True}
@@ -676,3 +687,75 @@ async def list_forwards(
         .all()
     )
     return [serialize_forward(r) for r in rows]
+
+
+@router.get("/endpoints/{slug}/events/{event_id}/timeline")
+async def event_timeline(
+    slug: str,
+    event_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    endpoint = await get_owned_endpoint(db, slug, user)
+    event = (
+        await db.execute(
+            select(Event).where(Event.id == event_id, Event.endpoint_id == endpoint.id)
+        )
+    ).scalar_one_or_none()
+    if event is None:
+        raise HTTPException(status_code=404, detail="Unknown event")
+
+    # one row more than shown, to know whether the newest-only cut dropped anything
+    replays = (
+        (
+            await db.execute(
+                select(Replay)
+                .where(Replay.event_id == event.id)
+                .order_by(Replay.id.desc())
+                .limit(MAX_REPLAYS + 1)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    forwards = (
+        (
+            await db.execute(
+                select(Forward)
+                .where(Forward.endpoint_id == endpoint.id, Forward.event_id == event.id)
+                .order_by(Forward.id.desc())
+                .limit(MAX_FORWARDS + 1)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    chaos_rows = (
+        await db.execute(
+            select(ChaosAttempt, ChaosRun)
+            .join(ChaosRun, ChaosRun.id == ChaosAttempt.run_id)
+            .where(
+                ChaosRun.endpoint_id == endpoint.id,
+                ChaosAttempt.event_id == event.id,
+                ChaosAttempt.sent_at_ms.is_not(None),
+            )
+            .order_by(ChaosAttempt.id.desc())
+            .limit(MAX_CHAOS + 1)
+        )
+    ).all()
+
+    truncated = (
+        len(replays) > MAX_REPLAYS or len(forwards) > MAX_FORWARDS or len(chaos_rows) > MAX_CHAOS
+    )
+    items = build_timeline(
+        event,
+        list(replays[:MAX_REPLAYS]),
+        list(forwards[:MAX_FORWARDS]),
+        [(attempt, run) for attempt, run in chaos_rows[:MAX_CHAOS]],
+    )
+    return {
+        "event_id": event.id,
+        "received_at": event.received_at.isoformat() + "Z",
+        "truncated": truncated,
+        "items": items,
+    }

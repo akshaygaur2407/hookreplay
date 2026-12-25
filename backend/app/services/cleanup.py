@@ -1,4 +1,4 @@
-"""Retention cleanup: removes expired endpoints, sessions, OTPs and stale signups.
+"""Retention cleanup: removes expired endpoints, sessions, OTPs, stale signups and expired links.
 
 Runs on a schedule inside the app (see lifespan in main.py), or by hand:
     python -m app.services.cleanup --dry-run
@@ -24,6 +24,7 @@ from app.models import (
     Forward,
     OtpCode,
     Replay,
+    SharedLink,
     User,
 )
 from app.models.endpoint import utcnow
@@ -53,22 +54,21 @@ async def purge_expired_endpoints(db: AsyncSession, dry_run: bool) -> dict:
     endpoints = events = 0
     while True:
         ids = (
-            (
-                await db.execute(
-                    select(Endpoint.id).where(Endpoint.expires_at < cutoff).limit(BATCH)
-                )
+            await db.execute(
+                select(Endpoint.id).where(Endpoint.expires_at < cutoff).limit(BATCH)
             )
-            .scalars()
-            .all()
-        )
+        ).scalars().all()
         if not ids:
             break
 
+        # children first: SQLite doesn't enforce ON DELETE CASCADE, and MySQL enforces the order
         run_ids = select(ChaosRun.id).where(ChaosRun.endpoint_id.in_(ids))
         await db.execute(delete(ChaosAttempt).where(ChaosAttempt.run_id.in_(run_ids)))
         await db.execute(delete(ChaosRun).where(ChaosRun.endpoint_id.in_(ids)))
-        event_ids = select(Event.id).where(Event.endpoint_id.in_(ids))
         await db.execute(delete(Forward).where(Forward.endpoint_id.in_(ids)))
+        await db.execute(delete(SharedLink).where(SharedLink.endpoint_id.in_(ids)))
+
+        event_ids = select(Event.id).where(Event.endpoint_id.in_(ids))
         await db.execute(delete(Replay).where(Replay.event_id.in_(event_ids)))
         removed = await db.execute(delete(Event).where(Event.endpoint_id.in_(ids)))
         await db.execute(delete(Endpoint).where(Endpoint.id.in_(ids)))
@@ -113,6 +113,15 @@ async def purge_unverified_users(db: AsyncSession, dry_run: bool) -> int:
     return result.rowcount or 0
 
 
+async def purge_shares(db: AsyncSession, dry_run: bool) -> int:
+    now = utcnow()
+    if dry_run:
+        return await _count(db, SharedLink, SharedLink.expires_at < now)
+    result = await db.execute(delete(SharedLink).where(SharedLink.expires_at < now))
+    await db.commit()
+    return result.rowcount or 0
+
+
 async def cleanup_once(dry_run: bool = False) -> dict:
     async with SessionLocal() as db:
         expired = await purge_expired_endpoints(db, dry_run)
@@ -122,6 +131,7 @@ async def cleanup_once(dry_run: bool = False) -> dict:
             "sessions": await purge_sessions(db, dry_run),
             "otps": await purge_otps(db, dry_run),
             "unverified_users": await purge_unverified_users(db, dry_run),
+            "shares": await purge_shares(db, dry_run),
         }
 
     if any(summary.values()):
