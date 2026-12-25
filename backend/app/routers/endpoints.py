@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
@@ -25,7 +26,9 @@ from app.models.endpoint import utcnow
 from app.services import chaos
 from app.services.broadcaster import broadcaster
 from app.services.deps import get_current_user
+from app.services.fieldsearch import scan_events
 from app.services.forwarder import validate_forward_target
+from app.services.jsonfield import FieldError, build_filter
 from app.services.mock_response import ResponseConfig, serialize_response_config
 from app.services.ratelimit import enforce
 from app.services.replayer import send_replay
@@ -233,20 +236,41 @@ async def list_events(
     limit: int = Query(50, ge=1, le=100),
     before: int | None = Query(None, ge=1),
     q: str | None = Query(None, max_length=100),
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
     method: str | None = Query(None, pattern=METHOD_PATTERN),
     pinned: bool = Query(False),
+    field: str | None = Query(None, max_length=200),
+    op: Literal["equals", "contains", "exists"] = Query("equals"),
+    value: str | None = Query(None, max_length=200),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     endpoint = await get_owned_endpoint(db, slug, user)
     conditions = event_conditions(endpoint.id, (q or "").strip() or None, method, pinned)
 
-    total = (
-        await db.execute(select(func.count()).select_from(Event).where(*conditions))
-    ).scalar_one()
+    field_filter = None
+    if (field or "").strip():
+        try:
+            field_filter = build_filter(field or "", op, value)
+        except FieldError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     # newest id on the endpoint regardless of filters: the client resumes its live feed from here
     latest_id = (
         await db.execute(select(func.max(Event.id)).where(Event.endpoint_id == endpoint.id))
+    ).scalar_one()
+
+    if field_filter is not None:
+        found = await scan_events(db, conditions, field_filter, before, limit)
+        return {
+            "items": [serialize_event(e) for e in found.page[:limit]],
+            "total": found.total,
+            "has_more": len(found.page) > limit,
+            "latest_id": latest_id or 0,
+            "search": {"complete": found.complete, "scanned": found.scanned},
+        }
+
+    total = (
+        await db.execute(select(func.count()).select_from(Event).where(*conditions))
     ).scalar_one()
 
     query = select(Event).where(*conditions)

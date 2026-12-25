@@ -70,3 +70,17 @@ describe("pinned filter", () => {
     expect(matchesFilters(ev({ pinned: false }), f)).toBe(false);
   });
 });
+
+describe("field filter", () => {
+  const field = { path: "data.id", op: "equals" as const, value: "x" };
+
+  it("counts as filtering", () => {
+    expect(isFiltering({ q: "", method: "", field })).toBe(true);
+    expect(isFiltering({ q: "", method: "", field: null })).toBe(false);
+  });
+
+  it("is left to the server, so a live request never matches here", () => {
+    expect(matchesFilters(ev(), { q: "", method: "", field })).toBe(false);
+    expect(matchesFilters(ev(), { q: "", method: "", field: null })).toBe(true);
+  });
+});

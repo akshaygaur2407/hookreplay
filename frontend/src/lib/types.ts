@@ -90,6 +90,7 @@ export interface Page<T> {
   total: number;
   has_more: boolean;
   latest_id?: number; // events list only
+  search?: { complete: boolean; scanned: number }; // only when a JSON field filter is used
 }
 
 export interface Account {
