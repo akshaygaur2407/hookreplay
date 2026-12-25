@@ -1,4 +1,5 @@
 import json
+
 import pytest
 
 PAGE = "/api/endpoints/{slug}/events"
