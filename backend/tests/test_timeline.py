@@ -15,17 +15,17 @@ def at(seconds: float) -> datetime:
 
 
 def make_event(**changes) -> Event:
-    values = dict(
-        id=5,
-        endpoint_id=1,
-        method="POST",
-        path="/orders",
-        query_string="",
-        headers=[],
-        body=b"x" * 80,
-        received_at=T0,
-        response_status=200,
-    )
+    values = {
+        "id": 5,
+        "endpoint_id": 1,
+        "method": "POST",
+        "path": "/orders",
+        "query_string": "",
+        "headers": [],
+        "body": b"x" * 80,
+        "received_at": T0,
+        "response_status": 200,
+    }
     values.update(changes)
     return Event(**values)
 
