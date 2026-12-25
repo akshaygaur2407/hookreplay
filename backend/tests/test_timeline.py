@@ -262,7 +262,10 @@ async def test_the_answer_we_gave_is_part_of_the_first_item(client, alice, make_
               "fail_next": 0, "fail_status": 500},
         headers=alice.headers,
     )
-    event_id = (await client.post(f"/h/{slug}", content=b"x")).json()["event_id"]
+    r = await client.post(f"/h/{slug}", content=b"x")
+    assert r.status_code == 503
+    page = (await client.get(f"/api/endpoints/{slug}/events", headers=alice.headers)).json()
+    event_id = page["items"][0]["id"]
 
     first = (await get_timeline(client, alice, slug, event_id)).json()["items"][0]
     assert first["status_code"] == 503

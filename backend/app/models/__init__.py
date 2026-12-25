@@ -3,9 +3,9 @@ from app.models.endpoint import Endpoint
 from app.models.event import Event
 from app.models.forward import Forward
 from app.models.replay import Replay
+from app.models.share import SharedLink
 from app.models.target import SavedTarget
 from app.models.user import AuthSession, OtpCode, User
-from app.models.share import SharedLink
 
 __all__ = [
     "AuthSession",
@@ -17,6 +17,6 @@ __all__ = [
     "OtpCode",
     "Replay",
     "SavedTarget",
-    "User",
     "SharedLink",
+    "User",
 ]

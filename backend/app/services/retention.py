@@ -25,10 +25,10 @@ async def prune_events(db: AsyncSession, endpoint_id: int) -> None:
     )
     # explicit: SQLite doesn't enforce ON DELETE CASCADE by default
     await db.execute(delete(Replay).where(Replay.event_id.in_(old)))
+    await db.execute(delete(SharedLink).where(SharedLink.event_id.in_(old)))
     await db.execute(
         delete(Event).where(
             Event.endpoint_id == endpoint_id, Event.pinned.is_(False), Event.id <= cutoff
         )
     )
-    await db.execute(delete(SharedLink).where(SharedLink.event_id.in_(old)))
     await db.commit()
