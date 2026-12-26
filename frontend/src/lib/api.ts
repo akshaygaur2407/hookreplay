@@ -1,5 +1,5 @@
 import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, ChaosSnapshot, ResponseConfig, Account, ForwardAttempt,
-  SavedTarget, TargetInput, Timeline, ShareSummary, ShareOptions, ShareCreated, MyShare, SharedView
+  SavedTarget, TargetInput, Timeline, ShareSummary, ShareOptions, ShareCreated, MyShare, SharedView, AlertSettings, AlertTestResult, AlertsState
  } from "./types";
 import type { FieldFilter } from "./fieldPath";
 
@@ -206,3 +206,14 @@ export const revokeAllShares = () =>
 // the token goes in the body, not the URL, so it never lands in the server's access logs
 export const getSharedView = (token: string) =>
   api<SharedView>("/api/shared/view", { method: "POST", body: JSON.stringify({ token }) });
+
+export const getAlerts = (slug: string) => api<AlertsState>(`/api/endpoints/${slug}/alerts`);
+
+export const saveAlerts = (slug: string, settings: AlertSettings) =>
+  api<AlertsState>(`/api/endpoints/${slug}/alerts`, {
+    method: "PUT",
+    body: JSON.stringify(settings),
+  });
+
+export const sendTestAlert = (slug: string) =>
+  api<AlertTestResult>(`/api/endpoints/${slug}/alerts/test`, { method: "POST" });
