@@ -143,17 +143,43 @@ async def test_failures_that_do_not_count(client, alice, make_endpoint, mailbox)
     assert (await evaluate_once())["failures"] == 1
 
 
-async def test_failures_outside_the_window_are_ignored(client, alice, make_endpoint, mailbox):
+async def test_failures_outside_the_window_are_ignored(
+    client, alice, make_endpoint, mailbox
+):
     slug = await make_endpoint(alice)
     eid = await endpoint_id(client, alice, slug)
-    await configure(client, alice, slug, failures_enabled=True, failures_window_min=10)
-    await forwarding_on(slug)
+
+    await configure(
+        client,
+        alice,
+        slug,
+        failures_enabled=True,
+        failures_window_min=10
+    )
+
     for _ in range(3):
-        await add_forward(eid, await capture(client, slug), 1, 404, at=utcnow() - timedelta(minutes=30))
+        event_id = await capture(client, slug)
+
+        await add_forward(
+            eid,
+            event_id,
+            1,
+            404,
+            at=utcnow() - timedelta(minutes=30)
+        )
+
+    await forwarding_on(slug)
 
     assert await evaluate_once() == NOTHING
 
-    await configure(client, alice, slug, failures_enabled=True, failures_window_min=60)
+    await configure(
+        client,
+        alice,
+        slug,
+        failures_enabled=True,
+        failures_window_min=60
+    )
+
     assert (await evaluate_once())["failures"] == 1
 
 

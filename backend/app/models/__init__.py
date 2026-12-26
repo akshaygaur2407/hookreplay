@@ -1,3 +1,4 @@
+from app.models.alert import AlertLog, AlertSetting
 from app.models.chaos import ChaosAttempt, ChaosRun
 from app.models.endpoint import Endpoint
 from app.models.event import Event
@@ -6,9 +7,10 @@ from app.models.replay import Replay
 from app.models.share import SharedLink
 from app.models.target import SavedTarget
 from app.models.user import AuthSession, OtpCode, User
-from app.models.alert import AlertLog, AlertSetting
 
 __all__ = [
+    "AlertLog",
+    "AlertSetting",
     "AuthSession",
     "ChaosAttempt",
     "ChaosRun",
@@ -20,6 +22,4 @@ __all__ = [
     "SavedTarget",
     "SharedLink",
     "User",
-    "AlertLog",
-    "AlertSetting",
 ]
