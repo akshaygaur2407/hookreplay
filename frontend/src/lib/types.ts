@@ -205,3 +205,30 @@ export interface SharedView {
   includes_ip: boolean;
   source_ip?: string | null;
 }
+
+export interface AlertSettings {
+  failures_enabled: boolean;
+  failures_threshold: number;
+  failures_window_min: number;
+  quiet_enabled: boolean;
+  quiet_hours: number;
+}
+
+export interface AlertHistoryItem {
+  id: number;
+  kind: "failures" | "quiet";
+  summary: string;
+  created_at: string;
+}
+
+export interface AlertsState {
+  settings: AlertSettings;
+  history: AlertHistoryItem[];
+  forwarding_on: boolean;
+  smtp_configured: boolean;
+}
+
+export interface AlertTestResult {
+  sent_to: string;
+  delivered: boolean;
+}

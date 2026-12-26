@@ -19,6 +19,7 @@ os.environ["CLEANUP_ENABLED"] = "false"
 os.environ["TRUSTED_PROXY_HOPS"] = "0"
 os.environ["PUBLIC_BASE_URL"] = "http://test"
 os.environ.pop("ALLOW_PRIVATE_TARGETS", None)
+os.environ["ALERTS_ENABLED"] = "false"
 
 import pytest
 import pytest_asyncio

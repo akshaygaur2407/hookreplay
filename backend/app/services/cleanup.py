@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import config
 from app.database import SessionLocal, engine
 from app.models import (
+    AlertLog,
+    AlertSetting,
     AuthSession,
     ChaosAttempt,
     ChaosRun,
@@ -72,6 +74,8 @@ async def purge_expired_endpoints(db: AsyncSession, dry_run: bool) -> dict:
         await db.execute(delete(Replay).where(Replay.event_id.in_(event_ids)))
         removed = await db.execute(delete(Event).where(Event.endpoint_id.in_(ids)))
         await db.execute(delete(Endpoint).where(Endpoint.id.in_(ids)))
+        await db.execute(delete(AlertSetting).where(AlertSetting.endpoint_id.in_(ids)))
+        await db.execute(delete(AlertLog).where(AlertLog.endpoint_id.in_(ids)))
         await db.commit()
 
         endpoints += len(ids)

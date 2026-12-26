@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import config
 from app.database import get_db
 from app.models import (
+    AlertLog,
+    AlertSetting,
     AuthSession,
     ChaosAttempt,
     ChaosRun,
@@ -403,6 +405,8 @@ async def delete_account(
     await db.execute(delete(OtpCode).where(OtpCode.user_id == user_id))
     await db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
     await db.execute(delete(User).where(User.id == user_id))
+    await db.execute(delete(AlertSetting).where(AlertSetting.user_id == user_id))
+    await db.execute(delete(AlertLog).where(AlertLog.user_id == user_id))
     await db.commit()
 
     response.delete_cookie(config.COOKIE_NAME, path="/")

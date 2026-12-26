@@ -6,6 +6,7 @@ from app.models.replay import Replay
 from app.models.share import SharedLink
 from app.models.target import SavedTarget
 from app.models.user import AuthSession, OtpCode, User
+from app.models.alert import AlertLog, AlertSetting
 
 __all__ = [
     "AuthSession",
@@ -19,4 +20,6 @@ __all__ = [
     "SavedTarget",
     "SharedLink",
     "User",
+    "AlertLog",
+    "AlertSetting",
 ]

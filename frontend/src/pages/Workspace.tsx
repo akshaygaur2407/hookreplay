@@ -17,7 +17,8 @@ import {
   Pin,
   Send,
   Target,
-  Braces
+  Braces,
+  Bell,
 } from "lucide-react";
 
 import { ExportDialog } from "../components/ExportDialog";
@@ -41,6 +42,7 @@ import { ResponseDialog } from "../components/ResponseDialog";
 import { createEndpoint, deleteEndpoint, getEndpoint, listEndpoints, listReplays } from "../lib/api";
 import { isFiltering, type EventFilters } from "../lib/filters";
 import { activeField, fieldProblem, type FieldOp } from "../lib/fieldPath";
+import { AlertsDialog } from "../components/AlertsDialog";
 
 
 // keep in sync with MAX_EVENTS_PER_ENDPOINT in backend/app/services/retention.py
@@ -158,6 +160,7 @@ function EndpointView({
   const [fieldValue, setFieldValue] = useState("");
   const debouncedPath = useDebounced(fieldPath, 300);
   const debouncedValue = useDebounced(fieldValue, 300);
+  const [alertsOpen, setAlertsOpen] = useState(false);
 
   // only a complete, valid filter is sent to the server
   const field = useMemo(
@@ -374,6 +377,15 @@ function EndpointView({
                   aria-label="Forwarding is on"
                 />
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAlertsOpen(true)}
+              title="Get an email when forwarding fails or the endpoint goes quiet"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-fg transition-colors hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/40"
+            >
+              <Bell size={15} />
+              Alerts
             </button>
 
             <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-line sm:block" />
@@ -630,6 +642,13 @@ function EndpointView({
         onClose={() => setForwardOpen(false)}
         onSaved={onChange}
       />
+      {alertsOpen && (
+        <AlertsDialog
+          slug={endpoint.slug}
+          label={endpointLabel(endpoint)}
+          onClose={() => setAlertsOpen(false)}
+        />
+      )}
     </div>
   );
 }

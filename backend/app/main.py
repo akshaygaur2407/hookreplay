@@ -7,7 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import config
 from app.config import FRONTEND_ORIGINS
-from app.routers import auth, capture, chaos, endpoints, shares, targets
+from app.routers import alerts, auth, capture, chaos, endpoints, shares, targets
+from app.services.alerts import alerts_loop
 from app.services.chaos import mark_interrupted_runs, shutdown_runs
 from app.services.cleanup import cleanup_loop
 
@@ -17,13 +18,18 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await mark_interrupted_runs()
-    task = asyncio.create_task(cleanup_loop()) if config.CLEANUP_ENABLED else None
+    tasks: list[asyncio.Task] = []
+    if config.CLEANUP_ENABLED:
+        tasks.append(asyncio.create_task(cleanup_loop()))
+    if config.ALERTS_ENABLED:
+        tasks.append(asyncio.create_task(alerts_loop()))
     try:
         yield
     finally:
         await shutdown_runs()
-        if task:
+        for task in tasks:
             task.cancel()
+        for task in tasks:
             with suppress(asyncio.CancelledError):
                 await task
 
@@ -45,3 +51,4 @@ app.include_router(chaos.router)
 app.include_router(targets.router)
 app.include_router(shares.router)
 app.include_router(shares.public_router)
+app.include_router(alerts.router)

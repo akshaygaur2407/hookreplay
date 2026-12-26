@@ -40,3 +40,5 @@ CREATE_ENDPOINT_PER_HOUR = int(os.getenv("CREATE_ENDPOINT_PER_HOUR", "20"))
 SECRETS_KEY = os.getenv("SECRETS_KEY", "")
 # Where the web app is served. Share links are built from it, so set it in production.
 PUBLIC_APP_URL = os.getenv("PUBLIC_APP_URL", "http://localhost:5173").rstrip("/")
+ALERTS_ENABLED = os.getenv("ALERTS_ENABLED", "true").lower() == "true"
+ALERTS_INTERVAL_SECONDS = int(os.getenv("ALERTS_INTERVAL_SECONDS", "60"))
