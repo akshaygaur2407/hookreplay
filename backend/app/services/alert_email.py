@@ -32,10 +32,10 @@ def build_alert_email(kind: str, label: str, info: dict) -> tuple[str, str, str]
         subject = f"[HookReplay] {_plural(count, 'forwarded request')} failed on {label}"
         paragraphs = [
             f"{_plural(count, 'forwarded request')} failed on {label} in the last {window} minutes.",
-            f"Your alert threshold is {info['threshold']}. The most recent problem: "
-            f"{one_line(info.get('problem') or 'unknown', 200)}.",
-            "Open the request's Forward tab in HookReplay to see every attempt and what your "
-            "server answered.",
+            (f"Your alert threshold is {info['threshold']}. The most recent problem: "
+            f"{one_line(info.get('problem') or 'unknown', 200)}."),
+            ("Open the request's Forward tab in HookReplay to see every attempt and what your "
+            "server answered."),
         ]
         footer = "You get at most one failure alert per hour for an endpoint."
     elif kind == "quiet":
@@ -43,8 +43,8 @@ def build_alert_email(kind: str, label: str, info: dict) -> tuple[str, str, str]
         subject = f"[HookReplay] {label} has gone quiet"
         paragraphs = [
             f"No request has reached {label} for {_plural(hours, 'hour')}.",
-            f"The last one arrived at {_utc(info['last_received'])}. If you expected traffic, check "
-            "that the sender still points at your capture URL and hasn't paused or removed the webhook.",
+            (f"The last one arrived at {_utc(info['last_received'])}. If you expected traffic, check "
+            "that the sender still points at your capture URL and hasn't paused or removed the webhook."),
         ]
         footer = "This alert is sent once per quiet period. It arms again when the next request arrives."
     elif kind == "test":

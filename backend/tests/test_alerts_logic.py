@@ -159,7 +159,7 @@ def test_the_test_email():
 
 
 def test_names_cannot_inject_headers_or_markup():
-    subject, text, html = build_alert_email(
+    subject, _text, html = build_alert_email(
         "quiet", "Evil\nBcc: a@b.c <script>alert(1)</script>", {"hours": 2, "last_received": T0}
     )
     assert "\n" not in subject
