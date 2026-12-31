@@ -9,38 +9,55 @@ interface Props {
   selectedId: number | null;
   now: number;
   onSelect: (id: number) => void;
+  selectMode?: boolean;
+  checked?: ReadonlySet<number>;
+  onToggle?: (id: number, shift: boolean) => void;
 }
 
-export function EventList({ events, selectedId, now, onSelect }: Props) {
+export function EventList({
+  events,
+  selectedId,
+  now,
+  onSelect,
+  selectMode = false,
+  checked,
+  onToggle,
+}: Props) {
   return (
     <ul className="divide-y divide-line">
       {events.map((ev) => {
         const active = ev.id === selectedId;
         const failed = ev.response_status != null && ev.response_status >= 400;
         return (
-          <li key={ev.id}>
+          <li
+            key={ev.id}
+            className={`flex items-stretch border-l-2 transition-colors ${
+              active ? "border-signal bg-raised" : "border-transparent hover:bg-raised/60"
+            }`}
+          >
+            {selectMode && (
+              <label className="flex shrink-0 cursor-pointer items-start pl-3 pt-3.5">
+                <input
+                  type="checkbox"
+                  checked={checked?.has(ev.id) ?? false}
+                  onClick={(e) => onToggle?.(ev.id, e.shiftKey)}
+                  onChange={() => undefined} // the click handler above does the work, so shift can be read
+                  aria-label={`Select request #${ev.id}`}
+                />
+              </label>
+            )}
             <button
               type="button"
               data-event-id={ev.id}
               onClick={() => onSelect(ev.id)}
               aria-current={active}
-              className={`block w-full border-l-2 px-4 py-3 text-left transition-colors ${
-                active
-                  ? "border-signal bg-raised"
-                  : "border-transparent hover:bg-raised/60"
-              }`}
+              className={`block w-full min-w-0 flex-1 py-3 pr-4 text-left ${selectMode ? "pl-2" : "pl-4"}`}
             >
               <div className="flex items-center gap-2">
                 <MethodBadge method={ev.method} />
-                <span className="min-w-0 flex-1 truncate font-mono text-sm">
-                  {requestLine(ev)}
-                </span>
+                <span className="min-w-0 flex-1 truncate font-mono text-sm">{requestLine(ev)}</span>
                 {ev.pinned && (
-                  <Pin
-                    size={12}
-                    aria-label="Pinned"
-                    className="shrink-0 text-signal"
-                  />
+                  <Pin size={12} aria-label="Pinned" className="shrink-0 text-signal" />
                 )}
               </div>
               <div className="mt-1.5 flex items-center justify-between text-xs text-muted">
@@ -55,9 +72,7 @@ export function EventList({ events, selectedId, now, onSelect }: Props) {
                     </span>
                   )}
                 </span>
-                <span>
-                  {ev.body_size ? formatBytes(ev.body_size) : "No body"}
-                </span>
+                <span>{ev.body_size ? formatBytes(ev.body_size) : "No body"}</span>
               </div>
             </button>
           </li>

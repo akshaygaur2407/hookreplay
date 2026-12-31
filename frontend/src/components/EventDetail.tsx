@@ -14,6 +14,7 @@ import { PinButton } from "./PinButton";
 import { ForwardPanel } from "./ForwardPanel";
 import { TimelinePanel } from "./TimelinePanel";
 import { ShareButton } from "./ShareButton";
+import { DeleteRequestButton } from "./DeleteRequestButton";
 
 type Tab = "body" | "headers" | "signature" | "replay" | "chaos" | "compare" | "forward" | "timeline";
 
@@ -24,6 +25,7 @@ interface Props {
   results: ReplayResult[];
   onResult: (eventId: number, result: ReplayResult) => void;
   onEventChange: (event: HookEvent) => void;
+  onDeleted: (id: number) => void;
 }
 
 function Meta({
@@ -51,7 +53,7 @@ function Meta({
   );
 }
 
-export function EventDetail({ slug, event, events, results, onResult, onEventChange }: Props) {
+export function EventDetail({ slug, event, events, results, onResult, onEventChange, onDeleted }: Props) {
   const [tab, setTab] = useState<Tab>("body");
   const now = useNow(30000);
   const body = formatBody(event);
@@ -84,6 +86,7 @@ export function EventDetail({ slug, event, events, results, onResult, onEventCha
           <PinButton slug={slug} event={event} onChange={onEventChange} />
           <ShareButton slug={slug} event={event} />
           <CurlButton slug={slug} event={event} />
+          <DeleteRequestButton slug={slug} event={event} onDeleted={onDeleted} />
         </div>
       </div>
 

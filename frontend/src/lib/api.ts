@@ -2,6 +2,7 @@ import type { Endpoint, HookEvent, ReplayResult, Page, ChaosRun, ChaosScenario, 
   SavedTarget, TargetInput, Timeline, ShareSummary, ShareOptions, ShareCreated, MyShare, SharedView, AlertSettings, AlertTestResult, AlertsState
  } from "./types";
 import type { FieldFilter } from "./fieldPath";
+import type { BulkAction, BulkResult } from "./bulk";
 
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -217,3 +218,15 @@ export const saveAlerts = (slug: string, settings: AlertSettings) =>
 
 export const sendTestAlert = (slug: string) =>
   api<AlertTestResult>(`/api/endpoints/${slug}/alerts/test`, { method: "POST" });
+
+export const bulkEvents = (slug: string, action: BulkAction, ids: number[]) =>
+  api<BulkResult>(`/api/endpoints/${slug}/events/bulk`, {
+    method: "POST",
+    body: JSON.stringify({ action, ids }),
+  });
+
+export const clearEvents = (slug: string, keepPinned: boolean) =>
+  api<{ deleted: number; kept_pinned: boolean }>(
+    `/api/endpoints/${slug}/events?keep_pinned=${keepPinned}`,
+    { method: "DELETE" },
+  );
