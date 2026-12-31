@@ -30,7 +30,7 @@ describe("selectRange", () => {
   it("falls back to a single toggle without a usable anchor", () => {
     expect([...selectRange(new Set(), ids, null, 8, true)]).toEqual([8]);
     expect([...selectRange(new Set(), ids, 99, 8, true)]).toEqual([8]);
-    expect([...selectRange(new Set([8]), ids, 10, 99, true)].sort()).toEqual([]);
+    expect([...selectRange(new Set([8]), ids, 10, 99, true)]).toEqual([8]);
   });
 });
 

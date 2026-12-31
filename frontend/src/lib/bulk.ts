@@ -52,13 +52,27 @@ const plural = (n: number) => `${n} ${n === 1 ? "request" : "requests"}`;
 
 function progress(action: BulkAction, requested: number, affected: number): string {
   const verb = action === "delete" ? "Deleted" : action === "pin" ? "Pinned" : "Unpinned";
+
   const nothing =
-    action === "delete" ? "Nothing was deleted." : action === "pin" ? "Nothing to pin." : "Nothing to unpin.";
+    action === "delete"
+      ? "Nothing was deleted."
+      : action === "pin"
+        ? "Nothing to pin."
+        : "Nothing to unpin.";
+
   const base = affected === 0 ? nothing : `${verb} ${plural(affected)}.`;
 
+  // For pin/unpin, don't explain skipped requests when nothing changed.
+  // For delete, still explain that the requests were already gone.
   const skipped = requested - affected;
-  if (skipped <= 0) return base;
-  const reason = action === "delete" ? "already gone" : action === "pin" ? "already pinned" : "not pinned";
+
+  if (skipped <= 0 || (affected === 0 && action !== "delete")) {
+    return base;
+  }
+
+  const reason =
+    action === "delete" ? "already gone" : action === "pin" ? "already pinned" : "not pinned";
+
   return `${base} ${skipped} ${skipped === 1 ? "was" : "were"} ${reason}.`;
 }
 

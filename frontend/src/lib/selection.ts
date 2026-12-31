@@ -15,7 +15,13 @@ export function selectRange(
 ): Set<number> {
   const a = anchorId === null ? -1 : orderedIds.indexOf(anchorId);
   const b = orderedIds.indexOf(targetId);
-  if (a === -1 || b === -1) return toggleId(selected, targetId);
+  if (b === -1) return new Set(selected);
+  if (a === -1) {
+    const next = new Set(selected);
+    if (select) next.add(targetId);
+    else next.delete(targetId);
+    return next;
+  }
 
   const next = new Set(selected);
   for (const id of orderedIds.slice(Math.min(a, b), Math.max(a, b) + 1)) {
