@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
-from sqlalchemy import Text, cast, delete, func, or_, select
+from sqlalchemy import Text, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import config
@@ -28,6 +28,7 @@ from app.models.endpoint import utcnow
 from app.services import chaos
 from app.services.broadcaster import broadcaster
 from app.services.deps import get_current_user
+from app.services.eventops import delete_events
 from app.services.fieldsearch import scan_events
 from app.services.forwarder import validate_forward_target
 from app.services.jsonfield import FieldError, build_filter
@@ -56,6 +57,7 @@ MAX_LIFETIME = timedelta(days=7)  # an endpoint can never live longer than this 
 MIN_EXTENSION = timedelta(minutes=1)  # smaller gains mean it is already at the maximum
 MAX_NAME_LENGTH = 60
 MAX_PINNED_PER_ENDPOINT = 25
+MAX_BULK_IDS = 100
 
 
 # ---------------------------------------------------------------------------
@@ -618,6 +620,95 @@ async def pin_event(
     event.pinned = payload.pinned
     await db.commit()
     return serialize_event(event)
+
+
+class BulkRequest(BaseModel):
+    action: Literal["delete", "pin", "unpin"]
+    ids: list[int] = Field(min_length=1, max_length=MAX_BULK_IDS)
+
+    @field_validator("ids")
+    @classmethod
+    def tidy_ids(cls, value: list[int]) -> list[int]:
+        if any(i < 1 for i in value):
+            raise ValueError("Request ids are positive numbers")
+        return list(dict.fromkeys(value))  # no repeats, order kept
+
+
+@router.post("/endpoints/{slug}/events/bulk")
+async def bulk_events(
+    slug: str,
+    payload: BulkRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"bulk:{user.id}", 60, 60, "You're changing requests too quickly.")
+    endpoint = await get_owned_endpoint(db, slug, user)
+    requested = len(payload.ids)
+    mine = Event.endpoint_id == endpoint.id
+
+    if payload.action == "delete":
+        found = (
+            (
+                await db.execute(
+                    select(Event.id)
+                    .where(mine, Event.id.in_(payload.ids))
+                    .order_by(Event.id.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if found:
+            await delete_events(db, endpoint.id, Event.id.in_(found))
+        return {"action": "delete", "requested": requested, "affected": len(found), "ids": found}
+
+    pin = payload.action == "pin"
+    changing = (
+        (
+            await db.execute(
+                select(Event.id)
+                .where(mine, Event.id.in_(payload.ids), Event.pinned.is_(not pin))
+                .order_by(Event.id.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    if pin and changing:
+        already = (
+            await db.execute(
+                select(func.count()).select_from(Event).where(mine, Event.pinned.is_(True))
+            )
+        ).scalar_one()
+        if already + len(changing) > MAX_PINNED_PER_ENDPOINT:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"You can pin up to {MAX_PINNED_PER_ENDPOINT} requests per endpoint. "
+                    f"{already} are pinned already and you selected {len(changing)} more."
+                ),
+            )
+
+    if changing:
+        await db.execute(update(Event).where(mine, Event.id.in_(changing)).values(pinned=pin))
+        await db.commit()
+    return {"action": payload.action, "requested": requested, "affected": len(changing), "ids": changing}
+
+
+@router.delete("/endpoints/{slug}/events")
+async def clear_events(
+    slug: str,
+    keep_pinned: bool = Query(True),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"clear:{user.id}", 10, 3600, "You're clearing requests too quickly.")
+    endpoint = await get_owned_endpoint(db, slug, user)
+
+    conditions = [Event.pinned.is_(False)] if keep_pinned else []
+    deleted = await delete_events(db, endpoint.id, *conditions)
+    return {"deleted": deleted, "kept_pinned": keep_pinned}
 
 
 class ForwardConfig(BaseModel):

@@ -49,9 +49,8 @@ function Choice({
 }) {
   return (
     <label
-      className={`flex items-start gap-3 rounded-lg border p-3 transition-colors ${
-        checked ? "border-signal bg-signal/10" : "border-line hover:bg-raised"
-      } ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+      className={`flex items-start gap-3 rounded-lg border p-3 transition-colors ${checked ? "border-signal bg-signal/10" : "border-line hover:bg-raised"
+        } ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
     >
       <input
         type="radio"
@@ -77,6 +76,8 @@ interface Props {
   filtersActive: boolean;
   hasMore: boolean;
   onClose: () => void;
+  listLabel?: string;
+  listHint?: string;
 }
 
 export function ExportDialog({
@@ -87,6 +88,8 @@ export function ExportDialog({
   filtersActive,
   hasMore,
   onClose,
+  listLabel = "in the list",
+  listHint,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -239,8 +242,11 @@ export function ExportDialog({
                 name="export-scope"
                 checked={scope === "all"}
                 onChange={() => setScope("all")}
-                title={`${allCount} ${allCount === 1 ? "request" : "requests"} in the list`}
-                hint={filtersActive ? "Only those matching your filters." : "Everything loaded in the list."}
+                title={`${allCount} ${allCount === 1 ? "request" : "requests"} ${listLabel}`}
+                hint={
+                  listHint ??
+                  (filtersActive ? "Only those matching your filters." : "Everything loaded in the list.")
+                }
               />
             </div>
             {scope === "all" && hasMore && (

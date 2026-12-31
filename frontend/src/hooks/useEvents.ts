@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { API, ApiError, listEvents } from "../lib/api";
 import { matchesFilters, type EventFilters } from "../lib/filters";
 import type { HookEvent } from "../lib/types";
+import { applyPinned, removeIds } from "../lib/bulk";
 
 const FIELD_RELOAD_MS = 700; // how long to wait for a burst of requests before reloading
 
@@ -168,6 +169,25 @@ export function useEvents(slug: string, filters: EventFilters) {
     });
   }, []);
 
+    /** Drop requests that were deleted. */
+  const removeEvents = useCallback((ids: number[]) => {
+    setList((s) => {
+      const events = removeIds(s.events, ids);
+      return { events, total: Math.max(events.length, s.total - (s.events.length - events.length)) };
+    });
+  }, []);
+
+  /** Mark requests as pinned or unpinned in the loaded list. */
+  const setPinned = useCallback((ids: number[], pinned: boolean) => {
+    setList((s) => {
+      const events = applyPinned(s.events, ids, pinned, filtersRef.current.pinnedOnly === true);
+      return { events, total: Math.max(events.length, s.total - (s.events.length - events.length)) };
+    });
+  }, []);
+
+  /** Fetch the first page again, for example after clearing an endpoint. */
+  const reload = useCallback(() => setReloadTick((t) => t + 1), []);
+
   return {
     events: list.events,
     total: Math.max(list.total, list.events.length),
@@ -181,5 +201,8 @@ export function useEvents(slug: string, filters: EventFilters) {
     searchInfo,
     loadMore,
     patchEvent,
+    removeEvents,
+    setPinned,
+    reload,
   };
 }
