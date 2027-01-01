@@ -9,6 +9,7 @@ import { useAuth } from "../hooks/useAuth";
 import { changePassword, getAccount, signOutEverywhere } from "../lib/api";
 import { validateNewPassword } from "../lib/password";
 import type { Account } from "../lib/types";
+import { ApiTokensCard } from "../components/ApiTokensCard";
 import { SharedLinksCard } from "../components/SharedLinksCard";
 
 const inputClass =
@@ -261,6 +262,7 @@ export default function AccountPage() {
           </button>
         </Card>
         <SharedLinksCard />
+        <ApiTokensCard />
         <Card
           danger
           title="Delete account"
