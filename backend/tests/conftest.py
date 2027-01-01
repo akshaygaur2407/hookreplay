@@ -23,6 +23,7 @@ os.environ["ALERTS_ENABLED"] = "false"
 
 import pytest
 import pytest_asyncio
+from argon2 import PasswordHasher
 from httpx import ASGITransport, AsyncClient
 
 from app import config, models  # noqa: F401
@@ -32,6 +33,9 @@ from app.models import AuthSession, User
 from app.models.endpoint import utcnow
 from app.services import security
 
+# real argon2 settings are deliberately slow; tests only need the behaviour
+security._ph = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
 async def _dispose_engine():
@@ -39,11 +43,18 @@ async def _dispose_engine():
     await engine.dispose()
 
 
-@pytest_asyncio.fixture(autouse=True)
-async def fresh_db():
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def _schema():
+    """Build the tables once; rebuilding them for every test is slow."""
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def fresh_db(_schema):
+    async with engine.begin() as conn:
+        for table in reversed(Base.metadata.sorted_tables):
+            await conn.execute(table.delete())
     yield
 
 
