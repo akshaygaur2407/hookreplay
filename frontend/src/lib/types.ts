@@ -228,6 +228,7 @@ export interface AlertsState {
   history: AlertHistoryItem[];
   forwarding_on: boolean;
   smtp_configured: boolean;
+  chat?: "slack" | "discord" | null;
 }
 
 export interface AlertTestResult {
