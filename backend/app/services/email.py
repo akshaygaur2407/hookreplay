@@ -2,9 +2,8 @@ from email.message import EmailMessage
 from email.utils import formataddr
 from html import escape
 
-import aiosmtplib
-
 from app import config
+from app.services import mailer
 
 COPY = {
     "login": {
@@ -38,7 +37,7 @@ COPY = {
 
 
 async def send_otp_email(to: str, code: str, purpose: str = "login") -> None:
-    if not config.SMTP_HOST:
+    if not mailer.enabled():
         print(f"\n[DEV] {purpose} code for {to}: {code}\n", flush=True)
         return
 
@@ -239,7 +238,7 @@ async def send_otp_email(to: str, code: str, purpose: str = "login") -> None:
     msg.set_content(text_content)
     msg.add_alternative(html_content, subtype="html")
 
-    await aiosmtplib.send(
+    await mailer.send(
         msg,
         hostname=config.SMTP_HOST,
         port=config.SMTP_PORT,

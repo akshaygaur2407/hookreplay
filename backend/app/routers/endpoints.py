@@ -11,7 +11,7 @@ from sqlalchemy import Text, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import config
-from app.database import SessionLocal, get_db
+from app.database import SessionLocal, engine, get_db
 from app.models import (
     AlertLog,
     AlertSetting,
@@ -49,7 +49,9 @@ from app.services.vault import VaultError, decrypt_headers
 
 router = APIRouter(prefix="/api")
 
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
+PUBLIC_BASE_URL = os.getenv(
+    "PUBLIC_BASE_URL", os.getenv("RENDER_EXTERNAL_URL", "http://localhost:8000")
+).rstrip("/")
 
 MAX_ENDPOINTS_PER_USER = 50
 EXTEND_BY = timedelta(hours=24)
@@ -214,6 +216,19 @@ async def extend_endpoint(
     return serialize_endpoint(endpoint)
 
 
+def body_contains(q: str):
+    """Text search inside the stored bytes."""
+    if engine.dialect.name != "postgresql":
+        return cast(Event.body, Text).icontains(q, autoescape=True)
+    # Postgres would cast bytea to hex; "escape" keeps ASCII readable and writes other
+    # bytes as \ooo, so the search text is written the same way
+    wanted = "".join(
+        "\\\\" if b == 92 else f"\\{b:03o}" if b == 0 or b > 127 else chr(b)
+        for b in q.encode("utf-8")
+    )
+    return func.encode(Event.body, "escape").icontains(wanted, autoescape=True)
+
+
 def event_conditions(
     endpoint_id: int, q: str | None, method: str | None, pinned: bool = False
 ) -> list:
@@ -229,7 +244,7 @@ def event_conditions(
                 Event.query_string.icontains(q, autoescape=True),
                 Event.source_ip.icontains(q, autoescape=True),
                 Event.content_type.icontains(q, autoescape=True),
-                cast(Event.body, Text).icontains(q, autoescape=True),
+                body_contains(q),
                 Event.note.icontains(q, autoescape=True),
                 cast(Event.tags, Text).icontains(q, autoescape=True),
             )

@@ -80,7 +80,9 @@ async def validate_forward_target(url: str) -> None:
     except ValueError:
         raise UnsafeTarget("The URL has an invalid port") from None
 
-    own = _origin(os.getenv("PUBLIC_BASE_URL", "http://localhost:8000"))
+    own = _origin(os.getenv(
+    "PUBLIC_BASE_URL", os.getenv("RENDER_EXTERNAL_URL", "http://localhost:8000")
+))
     if target == own and parsed.path.startswith("/h/"):
         raise UnsafeTarget("Can't forward to a HookReplay capture URL, that would loop")
 

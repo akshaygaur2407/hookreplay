@@ -15,6 +15,8 @@ OTP_RESEND_SECONDS = 60
 
 FRONTEND_ORIGINS = os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",")
 
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
+STATIC_DIR = os.getenv("STATIC_DIR", "")
 SMTP_HOST = os.getenv("SMTP_HOST")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USER = os.getenv("SMTP_USER")
@@ -39,6 +41,8 @@ CREATE_ENDPOINT_PER_HOUR = int(os.getenv("CREATE_ENDPOINT_PER_HOUR", "20"))
 # every key can decrypt, which allows rotation. Empty: a key is derived from AUTH_SECRET.
 SECRETS_KEY = os.getenv("SECRETS_KEY", "")
 # Where the web app is served. Share links are built from it, so set it in production.
-PUBLIC_APP_URL = os.getenv("PUBLIC_APP_URL", "http://localhost:5173").rstrip("/")
+PUBLIC_APP_URL = os.getenv(
+    "PUBLIC_APP_URL", os.getenv("RENDER_EXTERNAL_URL", "http://localhost:5173")
+).rstrip("/")
 ALERTS_ENABLED = os.getenv("ALERTS_ENABLED", "true").lower() == "true"
 ALERTS_INTERVAL_SECONDS = int(os.getenv("ALERTS_INTERVAL_SECONDS", "60"))

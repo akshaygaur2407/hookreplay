@@ -47,3 +47,4 @@ alembic
 pytest
 pytest-asyncio
 pytest-xdist
+asyncpg==0.31.0

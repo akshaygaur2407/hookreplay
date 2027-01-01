@@ -5,9 +5,8 @@ from email.message import EmailMessage
 from email.utils import formataddr
 from html import escape
 
-import aiosmtplib
-
 from app import config
+from app.services import mailer
 
 
 def one_line(text: str, limit: int = 120) -> str:
@@ -81,7 +80,7 @@ def build_alert_email(kind: str, label: str, info: dict) -> tuple[str, str, str]
 
 async def send_alert_email(to: str, subject: str, text: str, html: str) -> bool:
     """True when sent through SMTP. False when no SMTP server is set and it was printed instead."""
-    if not config.SMTP_HOST:
+    if not mailer.enabled():
         print(f"\n[DEV] alert email to {to}\nSubject: {subject}\n\n{text}\n", flush=True)
         return False
 
@@ -92,7 +91,7 @@ async def send_alert_email(to: str, subject: str, text: str, html: str) -> bool:
     msg.set_content(text)
     msg.add_alternative(html, subtype="html")
 
-    await aiosmtplib.send(
+    await mailer.send(
         msg,
         hostname=config.SMTP_HOST,
         port=config.SMTP_PORT,
