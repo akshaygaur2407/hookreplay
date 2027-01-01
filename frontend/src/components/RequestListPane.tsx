@@ -7,6 +7,7 @@ import type { RequestFilters } from "../hooks/useRequestFilters";
 import { BulkBar } from "./BulkBar";
 import { EventList } from "./EventList";
 import { FilterPanel } from "./FilterPanel";
+import { ImportButton } from "./ImportButton";
 
 // keep in sync with MAX_EVENTS_PER_ENDPOINT in backend/app/services/retention.py
 const MAX_KEPT_REQUESTS = 500;
@@ -22,9 +23,11 @@ type Feed = Pick<
   | "moreError"
   | "searchInfo"
   | "loadMore"
+  | "reload"
 >;
 
 interface Props {
+  slug: string;
   filters: RequestFilters;
   searchRef: Ref<HTMLInputElement>;
   feed: Feed;
@@ -45,6 +48,7 @@ export function RequestListPane({
   onSelect,
   now,
   onExport,
+  slug,
 }: Props) {
   const { events, total, hasMore, filtering, loadingMore, error, moreError, searchInfo, loadMore } =
     feed;
@@ -61,7 +65,8 @@ export function RequestListPane({
 
       <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted">
         <span>{countText}</span>
-        <span className="flex items-center gap-1">
+        <span className="flex flex-wrap items-center justify-end gap-1">
+          <ImportButton slug={slug} onImported={() => void feed.reload()} />
           <button
             type="button"
             aria-pressed={bulk.selecting}
