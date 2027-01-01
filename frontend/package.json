@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@apollo/client": "^4.3.12",
+    "@fontsource-variable/bricolage-grotesque": "6.0.3",
+    "@fontsource-variable/jetbrains-mono": "6.0.3",
     "@tailwindcss/vite": "^4.3.5",
     "graphql": "^16.15.0",
     "lucide-react": "^1.94.0",
