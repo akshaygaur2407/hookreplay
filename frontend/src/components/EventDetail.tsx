@@ -11,6 +11,7 @@ import { ChaosPanel } from "./ChaosPanel";
 import { CurlButton } from "./CurlButton";
 import { ComparePanel } from "./ComparePanel";
 import { NotesPanel } from "./NotesPanel";
+import { PhonePeCheck } from "./PhonePeCheck";
 import { PinButton } from "./PinButton";
 import { ForwardPanel } from "./ForwardPanel";
 import { TimelinePanel } from "./TimelinePanel";
@@ -189,7 +190,12 @@ export function EventDetail({ slug, event, events, results, onResult, onEventCha
           </div>
         )}
 
-        {tab === "signature" && <SignaturePanel slug={slug} event={event} />}
+        {tab === "signature" && (
+          <>
+            <SignaturePanel slug={slug} event={event} />
+            <PhonePeCheck headers={event.headers} />
+          </>
+        )}
 
         {tab === "replay" && (
           <ReplayPanel
