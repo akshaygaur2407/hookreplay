@@ -1,10 +1,9 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
+from fastapi.middleware.gzip import GZipMiddleware
 from app import config
 from app.config import FRONTEND_ORIGINS
 from app.routers import (
@@ -48,6 +47,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="HookReplay", lifespan=lifespan)
 
+# compresses large JSON lists; live-feed (event-stream) responses are left alone
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=FRONTEND_ORIGINS,

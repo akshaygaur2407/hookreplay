@@ -1,18 +1,22 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./hooks/useAuth";
-import AccountPage from "./pages/AccountPage";
 import Login from "./pages/Login";
-import OnboardingPage from "./pages/OnboardingPage";
-import SharedPage from "./pages/SharedPage";
-import TargetsPage from "./pages/TargetsPage";
-import Workspace from "./pages/Workspace";
+
+const AccountPage = lazy(() => import("./pages/AccountPage"));
+const OnboardingPage = lazy(() => import("./pages/OnboardingPage"));
+const SharedPage = lazy(() => import("./pages/SharedPage"));
+const TargetsPage = lazy(() => import("./pages/TargetsPage"));
+const Workspace = lazy(() => import("./pages/Workspace"));
+
+const loadingScreen = <div className="grid min-h-full place-items-center text-muted">Loading…</div>;
 
 function Gate() {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return <div className="grid min-h-full place-items-center text-muted">Loading…</div>;
+    return loadingScreen;
   }
   if (!user) return <Login />;
   if (!user.account_type) return <OnboardingPage />;
@@ -31,6 +35,7 @@ function Gate() {
 
 export default function App() {
   return (
+    <Suspense fallback={loadingScreen}>
     <Routes>
       {/* public: no sign-in, and no lookup of who you are */}
       <Route path="/s/:token" element={<SharedPage />} />
@@ -43,5 +48,6 @@ export default function App() {
         }
       />
     </Routes>
+    </Suspense>
   );
 }

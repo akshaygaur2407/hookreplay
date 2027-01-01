@@ -2,8 +2,8 @@
 @source "./";
 
 @theme {
-  --font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
 
   --color-bg: #0b101d;
   --color-panel: #0f1627;
@@ -145,5 +145,45 @@
   .anim-replay-spin,
   .anim-result-in {
     animation: none;
+  }
+}
+/* ---------- shared polish ---------- */
+@layer base {
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  /* times, sizes and counts line up in lists */
+  time,
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+
+  button:not(:disabled):active {
+    translate: 0 1px;
+  }
+
+  input,
+  textarea,
+  select {
+    transition: border-color 120ms;
+  }
+
+  dialog {
+    box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.5);
+  }
+
+  dialog::backdrop {
+    background: rgb(5 8 16 / 0.6);
+    backdrop-filter: blur(3px);
   }
 }
