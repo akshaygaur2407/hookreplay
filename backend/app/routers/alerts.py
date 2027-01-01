@@ -70,7 +70,7 @@ async def current_state(db: AsyncSession, endpoint: Endpoint) -> dict:
             for h in history
         ],
         "forwarding_on": bool(endpoint.forward_url or endpoint.forward_target_id),
-        "smtp_configured": bool(config.SMTP_HOST),
+        "smtp_configured": bool(config.BREVO_API_KEY or config.SMTP_HOST),
         "chat": chat.kind_of_stored(row.chat_webhook_enc if row else None),
     }
 

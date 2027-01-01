@@ -14,6 +14,7 @@ from app.routers import (
     capture,
     chaos,
     endpoints,
+    health,
     imports,
     notes,
     rules,
@@ -24,6 +25,7 @@ from app.routers import (
 from app.services.alerts import alerts_loop
 from app.services.chaos import mark_interrupted_runs, shutdown_runs
 from app.services.cleanup import cleanup_loop
+from app.static_site import mount_frontend
 
 logging.basicConfig(level=logging.INFO)
 
@@ -71,3 +73,5 @@ app.include_router(imports.router)
 app.include_router(notes.router)
 app.include_router(rules.router)
 app.include_router(tokens.router)
+app.include_router(health.router)
+mount_frontend(app, config.STATIC_DIR)

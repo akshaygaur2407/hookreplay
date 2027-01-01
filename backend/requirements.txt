@@ -46,4 +46,4 @@ websockets==16.1.1
 alembic
 pytest
 pytest-asyncio
-pytest-xdist
+pytest-xdistasyncpg==0.31.0
