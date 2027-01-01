@@ -14,6 +14,7 @@ from app.routers import (
     chaos,
     endpoints,
     imports,
+    notes,
     shares,
     targets,
 )
@@ -62,3 +63,4 @@ app.include_router(shares.router)
 app.include_router(shares.public_router)
 app.include_router(alerts.router)
 app.include_router(imports.router)
+app.include_router(notes.router)

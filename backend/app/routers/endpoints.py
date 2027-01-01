@@ -230,6 +230,8 @@ def event_conditions(
                 Event.source_ip.icontains(q, autoescape=True),
                 Event.content_type.icontains(q, autoescape=True),
                 cast(Event.body, Text).icontains(q, autoescape=True),
+                Event.note.icontains(q, autoescape=True),
+                cast(Event.tags, Text).icontains(q, autoescape=True),
             )
         )
     return conditions

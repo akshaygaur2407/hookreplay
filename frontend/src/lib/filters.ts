@@ -21,7 +21,7 @@ export function matchesFilters(e: HookEvent, f: EventFilters): boolean {
   if (f.pinnedOnly && !e.pinned) return false;
   const q = f.q.trim().toLowerCase();
   if (!q) return true;
-  return [e.path, e.query_string ?? "", e.source_ip ?? "", e.content_type ?? "", e.body_preview].some(
+  return [e.path, e.query_string ?? "", e.source_ip ?? "", e.content_type ?? "", e.body_preview, e.note ?? "", ...(e.tags ?? [])].some(
     (v) => v.toLowerCase().includes(q),
   );
 }
