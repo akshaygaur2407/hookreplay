@@ -15,8 +15,8 @@
     "@fontsource-variable/bricolage-grotesque": "6.0.3",
     "@fontsource-variable/jetbrains-mono": "6.0.3",
     "@tailwindcss/vite": "^4.3.5",
-    "graphql": "^16.15.0",
-    "lucide-react": "^1.94.0",
+    "graphql": "^16.16.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",
@@ -27,10 +27,10 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "oxlint": "^1.98.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "oxlint": "^1.100.0",
     "typescript": "~7.1.2",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
 }
