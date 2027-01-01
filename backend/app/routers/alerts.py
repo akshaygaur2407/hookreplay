@@ -11,6 +11,7 @@ from app.database import get_db
 from app.models import AlertLog, AlertSetting, Endpoint, User
 from app.models.endpoint import utcnow
 from app.routers.endpoints import get_owned_endpoint
+from app.services import chat
 from app.services.alert_email import build_alert_email, send_alert_email
 from app.services.alerts import endpoint_label
 from app.services.deps import get_current_user
@@ -70,6 +71,7 @@ async def current_state(db: AsyncSession, endpoint: Endpoint) -> dict:
         ],
         "forwarding_on": bool(endpoint.forward_url or endpoint.forward_target_id),
         "smtp_configured": bool(config.SMTP_HOST),
+        "chat": chat.kind_of_stored(row.chat_webhook_enc if row else None),
     }
 
 
@@ -132,3 +134,39 @@ async def send_test_alert(
             detail="The test email couldn't be sent. Check the server's email settings.",
         ) from exc
     return {"sent_to": user.email, "delivered": delivered}
+
+class ChatIn(BaseModel):
+    url: str = Field("", max_length=500)  # empty removes the webhook
+
+
+@router.put("/endpoints/{slug}/alerts/chat")
+async def set_chat(
+    slug: str,
+    payload: ChatIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"alerts-chat:{user.id}", 10, 3600, "You've changed the webhook too often.")
+    endpoint = await get_owned_endpoint(db, slug, user)
+    url = payload.url.strip()
+    if url and chat.kind_of(url) is None:
+        raise HTTPException(400, "Enter a Slack or Discord webhook URL.")
+
+    stored = None
+    if url:
+        label = endpoint_label(endpoint.name, endpoint.slug)
+        try:
+            stored = chat.seal(url)
+            await chat.post(url, f"HookReplay alerts for {label} will be posted here.")
+        except chat.ChatError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    row = (
+        await db.execute(select(AlertSetting).where(AlertSetting.endpoint_id == endpoint.id))
+    ).scalar_one_or_none()
+    if row is None:
+        row = AlertSetting(user_id=user.id, endpoint_id=endpoint.id)
+        db.add(row)
+    row.chat_webhook_enc = stored
+    await db.commit()
+    return await current_state(db, endpoint)

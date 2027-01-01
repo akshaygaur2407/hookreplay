@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 
+import { ChatWebhook } from "./ChatWebhook";
 import { useAuth } from "../hooks/useAuth";
 import { useNow } from "../hooks/useNow";
 import { getAlerts, saveAlerts, sendTestAlert } from "../lib/api";
@@ -322,6 +323,7 @@ export function AlertsDialog({
             </div>
 
             <div>
+              <ChatWebhook slug={slug} current={state.chat ?? null} onSaved={setState} />
               <h3 className="text-xs font-medium uppercase tracking-wide text-muted">Recent alerts</h3>
               {state.history.length === 0 ? (
                 <p className="mt-2 text-sm text-muted">None sent yet.</p>

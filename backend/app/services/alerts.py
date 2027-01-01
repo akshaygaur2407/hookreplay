@@ -18,6 +18,7 @@ from app import config
 from app.database import SessionLocal
 from app.models import AlertLog, AlertSetting, Endpoint, Event, Forward, User
 from app.models.endpoint import utcnow
+from app.services import chat
 from app.services.alert_email import build_alert_email, one_line, send_alert_email
 from app.services.forwarder import MAX_ATTEMPTS, should_retry, succeeded
 
@@ -101,6 +102,7 @@ class Target:
     failures_window_min: int
     quiet_enabled: bool
     quiet_hours: int
+    chat_webhook_enc: str | None = None
 
 
 async def _load_targets(now: datetime) -> list[Target]:
@@ -128,6 +130,7 @@ async def _load_targets(now: datetime) -> list[Target]:
                 failures_window_min=setting.failures_window_min,
                 quiet_enabled=setting.quiet_enabled,
                 quiet_hours=setting.quiet_hours,
+                chat_webhook_enc=setting.chat_webhook_enc,
             )
             for setting, endpoint, user in rows
         ]
@@ -182,6 +185,8 @@ async def _deliver(
         await db.execute(delete(AlertLog).where(AlertLog.id == entry_id))
         await db.commit()
         return False
+    # best effort, after the email: a chat outage must not cause a second email
+    await chat.notify(target.chat_webhook_enc, f"{subject}\n{summary}")
     return True
 
 
