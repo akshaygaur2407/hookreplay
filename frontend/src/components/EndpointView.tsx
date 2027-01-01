@@ -17,6 +17,7 @@ import { WaitingForRequests } from "./EmptyStates";
 import { EndpointHeader } from "./EndpointHeader";
 import { EventDetail } from "./EventDetail";
 import { ExportDialog } from "./ExportDialog";
+import { ImportButton } from "./ImportButton";
 import { ForwardDialog } from "./ForwardDialog";
 import { RequestListPane } from "./RequestListPane";
 import { ResponseDialog } from "./ResponseDialog";
@@ -90,10 +91,16 @@ export function EndpointView({ endpoint, onRemove, onChange }: Props) {
           <Loader2 className="animate-spin" />
         </div>
       ) : noRequestsYet ? (
-        <WaitingForRequests url={endpoint.url} />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <WaitingForRequests url={endpoint.url} />
+          <div className="flex justify-center pb-6">
+            <ImportButton slug={endpoint.slug} onImported={() => void feed.reload()} />
+          </div>
+        </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] lg:overflow-hidden">
           <RequestListPane
+            slug={endpoint.slug}
             filters={filters}
             searchRef={searchRef}
             feed={feed}

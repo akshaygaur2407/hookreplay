@@ -291,3 +291,6 @@ Upcoming features, roughly in order: form-field search, bulk actions on requests
 ## License
 
 To be decided.
+## Import
+
+`POST /api/endpoints/{slug}/import` (the Import button) loads a JSON export: up to 200 requests, all or nothing. Imports are never forwarded, and are refused if they would push stored requests out. Redacted header values stay `[redacted]`.

@@ -7,7 +7,16 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import config
 from app.config import FRONTEND_ORIGINS
-from app.routers import alerts, auth, capture, chaos, endpoints, shares, targets
+from app.routers import (
+    alerts,
+    auth,
+    capture,
+    chaos,
+    endpoints,
+    imports,
+    shares,
+    targets,
+)
 from app.services.alerts import alerts_loop
 from app.services.chaos import mark_interrupted_runs, shutdown_runs
 from app.services.cleanup import cleanup_loop
@@ -52,3 +61,4 @@ app.include_router(targets.router)
 app.include_router(shares.router)
 app.include_router(shares.public_router)
 app.include_router(alerts.router)
+app.include_router(imports.router)
