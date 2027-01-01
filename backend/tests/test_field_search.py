@@ -239,3 +239,71 @@ async def test_only_the_owner_can_search(client, alice, bob, make_endpoint):
 
     assert (await client.get(PAGE.format(slug=slug), headers=bob.headers, params=params)).status_code == 404
     assert (await client.get(PAGE.format(slug=slug), params=params)).status_code == 401
+
+
+FORM_HEADERS = {"Content-Type": "application/x-www-form-urlencoded"}
+
+
+async def post_form(client, slug, body: str, path="/slack") -> int:
+    r = await client.post(f"/h/{slug}{path}", content=body.encode(), headers=FORM_HEADERS)
+    assert r.status_code == 200, r.text
+    return r.json()["event_id"]
+
+
+async def test_form_fields_are_searchable(client, alice, make_endpoint):
+    slug = await make_endpoint(alice)
+    await post_form(client, slug, "user_id=U1&text=hello+world%21&amount=100")
+    two = await post_form(client, slug, "user_id=U2&text=goodbye&amount=250")
+    await post_form(client, slug, "user_id=U3&text=hello+again&amount=100.50")
+
+    by_user = await search(client, alice, slug, field="user_id", value="U2")
+    by_text = await search(client, alice, slug, field="text", op="contains", value="GOODBYE")
+    by_number = await search(client, alice, slug, field="amount", value="250.0")
+
+    assert ids(by_user) == [two]
+    assert ids(by_text) == [two]
+    assert ids(by_number) == [two]
+
+
+async def test_decoded_values_match(client, alice, make_endpoint):
+    slug = await make_endpoint(alice)
+    event = await post_form(client, slug, "text=hello+world%21")
+
+    page = await search(client, alice, slug, field="text", value="hello world!")
+
+    assert ids(page) == [event]
+
+
+async def test_repeated_keys_can_be_searched_with_a_wildcard(client, alice, make_endpoint):
+    slug = await make_endpoint(alice)
+    event = await post_form(client, slug, "tag=a&tag=b")
+    await post_form(client, slug, "tag=c")
+
+    assert ids(await search(client, alice, slug, field="tag[*]", value="b")) == [event]
+    assert ids(await search(client, alice, slug, field="tag", value="b")) == []  # it is a list
+
+
+async def test_json_and_forms_are_searched_together(client, alice, make_endpoint):
+    slug = await make_endpoint(alice)
+    as_json = await post(client, slug, {"id": "x"})
+    as_form = await post_form(client, slug, "id=x")
+    await post_form(client, slug, "id=y")
+
+    page = await search(client, alice, slug, field="id", value="x")
+
+    assert ids(page) == [as_form, as_json]
+    assert page["total"] == 2
+
+
+async def test_json_sent_with_a_form_content_type_is_found(client, alice, make_endpoint):
+    slug = await make_endpoint(alice)
+    event = await post_form(client, slug, '{"data": {"id": "evt_1"}}')
+
+    assert ids(await search(client, alice, slug, field="data.id", value="evt_1")) == [event]
+
+
+async def test_a_form_without_the_form_content_type_is_not_searched(client, alice, make_endpoint):
+    slug = await make_endpoint(alice)
+    await post(client, slug, b"id=x&other=1")  # no Content-Type header
+
+    assert ids(await search(client, alice, slug, field="id", value="x")) == []

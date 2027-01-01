@@ -49,7 +49,7 @@ export function RequestListPane({
   const { events, total, hasMore, filtering, loadingMore, error, moreError, searchInfo, loadMore } =
     feed;
   const { filtersActive } = filters;
-
+  const sample = events.find((e) => e.id === selectedId) ?? null;
   const countText =
     events.length < total
       ? `Showing ${events.length} of ${total} ${filtersActive ? "matching " : ""}requests`
@@ -57,7 +57,7 @@ export function RequestListPane({
 
   return (
     <div className="border-b border-line lg:overflow-y-auto lg:border-b-0 lg:border-r">
-      <FilterPanel filters={filters} busy={filtering} searchRef={searchRef} />
+      <FilterPanel filters={filters} busy={filtering} searchRef={searchRef}  sample={sample} />
 
       <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted">
         <span>{countText}</span>

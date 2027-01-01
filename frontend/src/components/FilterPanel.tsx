@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 import { Braces, Loader2, Pin, Search } from "lucide-react";
-
+import type { HookEvent } from "../lib/types";
+import { FieldPicker } from "./FieldPicker";
 import type { RequestFilters } from "../hooks/useRequestFilters";
 import type { FieldOp } from "../lib/fieldPath";
 
@@ -10,16 +11,16 @@ interface Props {
   filters: RequestFilters;
   busy: boolean; // a filtered list is being fetched
   searchRef: Ref<HTMLInputElement>;
+  sample: HookEvent | null; // the open request, whose fields can be picked
 }
 
 const toggle = (on: boolean) =>
-  `inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-    on
-      ? "border-signal bg-signal/10 text-fg"
-      : "border-line text-muted hover:bg-raised hover:text-fg"
+  `inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${on
+    ? "border-signal bg-signal/10 text-fg"
+    : "border-line text-muted hover:bg-raised hover:text-fg"
   }`;
 
-export function FilterPanel({ filters: f, busy, searchRef }: Props) {
+export function FilterPanel({ filters: f, busy, searchRef, sample }: Props) {
   const fieldVisible = f.fieldOpen || f.fieldPath !== "";
 
   return (
@@ -105,6 +106,14 @@ export function FilterPanel({ filters: f, busy, searchRef }: Props) {
 
       {fieldVisible && (
         <div className="space-y-2 rounded-lg border border-line bg-raised/40 p-2.5">
+          <FieldPicker
+            sample={sample}
+            onPick={(p) => {
+              f.setFieldPath(p.path);
+              f.setFieldOp(p.op);
+              f.setFieldValue(p.value);
+            }}
+          />
           <input
             value={f.fieldPath}
             onChange={(e) => f.setFieldPath(e.target.value)}
@@ -141,7 +150,7 @@ export function FilterPanel({ filters: f, busy, searchRef }: Props) {
           </div>
           <p className={`text-[11px] leading-relaxed ${f.fieldHint ? "text-warn" : "text-muted"}`}>
             {f.fieldHint ??
-              "Use the paths from the Compare tab. items[*].sku looks in every list item, numbers match as numbers, and equals is case-sensitive."}
+              "Pick a field, or type a path. Works on JSON and form-encoded bodies. items[*].sku looks in every list item, numbers match as numbers, and equals is case-sensitive."}
           </p>
         </div>
       )}

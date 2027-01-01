@@ -184,7 +184,112 @@ def test_building_a_filter_checks_the_value():
         build_filter("a..b", "equals", "x")
 
 
+FORM = "application/x-www-form-urlencoded"
+
 def test_match_batch_keeps_the_order():
     flt = build_filter("n", "equals", "2")
-    bodies = [b'{"n": 1}', b'{"n": 2}', b"nope", b'{"n": 2.0}']
-    assert match_batch(bodies, flt) == [False, True, False, True]
+    items = [
+        (None, b'{"n": 1}'),
+        (None, b'{"n": 2}'),
+        (None, b"nope"),
+        (FORM, b"n=2"),
+        (None, b"n=2"),  # a form without the form content type is not read
+    ]
+    assert match_batch(items, flt) == [False, True, False, True, False]
+
+
+FORM_BODY = "user_id=U1&text=hello+world%21&amount=100&tag=a&tag=b&flag&empty=&user%5Bname%5D=Ann"
+
+
+def form_hit(body: str, path: str, op: str = "equals", value: str = "x", ct: str | None = FORM) -> bool:
+    return matches_body(body.encode(), build_filter(path, op, value or "x"), ct)
+
+
+@pytest.mark.parametrize(
+    ("path", "op", "value", "expected"),
+    [
+        # text, exact and case-sensitive
+        ("user_id", "equals", "U1", True),
+        ("user_id", "equals", "u1", False),
+        ("user_id", "equals", "U2", False),
+        # percent-encoding and + are decoded
+        ("text", "equals", "hello world!", True),
+        ("text", "equals", "hello+world%21", False),
+        ("text", "contains", "WORLD", True),
+        # numbers also match as numbers
+        ("amount", "equals", "100", True),
+        ("amount", "equals", "100.0", True),
+        ("amount", "equals", "1e2", True),
+        ("amount", "equals", "101", False),
+        ("amount", "equals", "NaN", False),
+        ("amount", "equals", "sNaN", False),
+        ("amount", "contains", "00", True),
+        # a field with no value still exists
+        ("flag", "exists", "", True),
+        ("empty", "exists", "", True),
+        ("missing", "exists", "", False),
+        # a key sent twice is a list
+        ("tag", "equals", "a", False),
+        ("tag[*]", "equals", "b", True),
+        ("tag[0]", "equals", "a", True),
+        ("tag[1]", "equals", "b", True),
+        ("tag[2]", "equals", "b", False),
+        ("tag[*]", "equals", "c", False),
+        # a key sent once also answers to [*] and [0]
+        ("user_id[*]", "equals", "U1", True),
+        ("user_id[0]", "equals", "U1", True),
+        ("user_id[1]", "equals", "U1", False),
+        # PHP-style keys are one literal key
+        ('["user[name]"]', "equals", "Ann", True),
+        ("user", "exists", "", False),
+        # forms are flat
+        ("user_id.deeper", "exists", "", False),
+    ],
+)
+def test_form_fields(path, op, value, expected):
+    assert form_hit(FORM_BODY, path, op, value) is expected
+
+
+@pytest.mark.parametrize(
+    "ct",
+    [FORM, "application/x-www-form-urlencoded; charset=UTF-8", "Application/X-WWW-Form-Urlencoded"],
+)
+def test_the_form_content_type_in_its_variants(ct):
+    assert form_hit("a=1", "a", "exists", ct=ct) is True
+
+
+@pytest.mark.parametrize(
+    "ct", [None, "", "application/json", "text/plain", "multipart/form-data; boundary=x"]
+)
+def test_form_bodies_need_the_form_content_type(ct):
+    assert form_hit("a=1", "a", "exists", ct=ct) is False
+
+
+def test_json_sent_with_a_form_content_type_is_still_json():
+    # curl -d sends this content type whatever the body is
+    assert matches_body(b'{"a": {"b": 1}}', build_filter("a.b", "equals", "1"), FORM)
+    assert matches_body(b'[{"id": 2}]', build_filter("[0].id", "equals", "2"), FORM)
+
+
+@pytest.mark.parametrize("raw", ["{broken", "plain text", "123", "", "&&&", "   "])
+def test_things_that_are_not_forms(raw):
+    assert form_hit(raw, "a", "exists") is False
+
+
+def test_a_form_with_too_many_fields_is_not_read():
+    many = "&".join(f"k{i}=1" for i in range(1001))
+    assert form_hit(many, "k0", "exists") is False
+    exactly = "&".join(f"k{i}=1" for i in range(1000))
+    assert form_hit(exactly, "k999", "exists") is True
+
+
+def test_awkward_form_bytes_do_not_crash():
+    flt = build_filter("a", "exists", None)
+    assert matches_body(b"a=%ff", flt, FORM) is True  # decodes to a replacement character
+    assert matches_body(b"a=\xff", flt, FORM) is False  # not valid UTF-8 at all
+    assert matches_body(b"=value", build_filter("a", "exists", None), FORM) is False
+
+
+def test_long_form_values_are_not_compared_as_numbers():
+    assert form_hit("n=" + "9" * 500, "n", "equals", "9" * 200) is False
+    assert form_hit("n=" + "1" * 500, "n", "contains", "1" * 100) is True
