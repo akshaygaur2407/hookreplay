@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Loader2, X } from "lucide-react";
 
+import { ResponseRules } from "./ResponseRules";
 import { getResponseConfig, saveResponseConfig } from "../lib/api";
 import type { ResponseConfig } from "../lib/types";
 
@@ -165,7 +166,7 @@ export function ResponseDialog({
       onClick={(e) => {
         if (e.target === ref.current && !saving) onClose();
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-2xl border border-line bg-panel p-0 text-fg shadow-2xl shadow-black/60 backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+      className="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-panel p-0 text-fg shadow-2xl shadow-black/60 backdrop:bg-black/60 backdrop:backdrop-blur-sm"
     >
       <form onSubmit={onSubmit}>
         <div ref={bodyRef} tabIndex={-1} className="max-h-[80vh] overflow-y-auto px-5 pb-4 pt-5 outline-none">
@@ -354,6 +355,7 @@ export function ResponseDialog({
           </button>
         </div>
       </form>
+      {open && <ResponseRules slug={slug} />}
     </dialog>
   );
 }

@@ -15,6 +15,7 @@ from app.routers import (
     endpoints,
     imports,
     notes,
+    rules,
     shares,
     targets,
 )
@@ -64,3 +65,4 @@ app.include_router(shares.public_router)
 app.include_router(alerts.router)
 app.include_router(imports.router)
 app.include_router(notes.router)
+app.include_router(rules.router)

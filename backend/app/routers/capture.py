@@ -13,6 +13,7 @@ from app.services.broadcaster import broadcaster
 from app.services.forwarder import FORWARDED_HEADER, forward_event, make_job
 from app.services.mock_response import build_response, consume_failure, planned_status
 from app.services.ratelimit import client_ip, enforce
+from app.services.response_rules import as_endpoint_settings, find_rule
 from app.services.retention import prune_events
 from app.services.serializers import serialize_event
 
@@ -67,7 +68,19 @@ async def capture(
             return Response("Payload too large", status_code=413)
         chunks.append(chunk)
     body = b"".join(chunks)
-    failing = await consume_failure(db, endpoint)
+    rule = find_rule(
+        endpoint.response_rules,
+        request.method,
+        "/" + rest,
+        body,
+        request.headers.get("content-type"),
+    )
+    # a matching rule answers by itself and doesn't use up a "fail the first N"
+    failing = False if rule else await consume_failure(db, endpoint)
+    answer = (
+        as_endpoint_settings(rule, endpoint.response_content_type) if rule else endpoint
+    )
+    delay_ms = rule.delay_ms if rule else endpoint.response_delay_ms
 
     event = Event(
         endpoint_id=endpoint.id,
@@ -78,7 +91,7 @@ async def capture(
         body=body,
         content_type=request.headers.get("content-type"),
         source_ip=client_ip(request),
-        response_status=planned_status(endpoint, failing),
+        response_status=planned_status(answer, failing),
     )
     db.add(event)
     await db.commit()
@@ -86,10 +99,10 @@ async def capture(
     broadcaster.publish(slug, serialize_event(event))
     await prune_events(db, endpoint.id)
 
-    if endpoint.response_delay_ms:
-        await asyncio.sleep(endpoint.response_delay_ms / 1000)
+    if delay_ms:
+        await asyncio.sleep(delay_ms / 1000)
 
-    response = build_response(endpoint, event.id, failing)
+    response = build_response(answer, event.id, failing)
 
     # Runs after the response has gone out. A request that already carries our marker came from
     # a forward (possibly of another endpoint), so forwarding it again could loop.
