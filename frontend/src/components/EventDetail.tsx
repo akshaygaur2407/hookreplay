@@ -10,6 +10,7 @@ import { SignaturePanel } from "./SignaturePanel";
 import { ChaosPanel } from "./ChaosPanel";
 import { CurlButton } from "./CurlButton";
 import { ComparePanel } from "./ComparePanel";
+import { NotesPanel } from "./NotesPanel";
 import { PinButton } from "./PinButton";
 import { ForwardPanel } from "./ForwardPanel";
 import { TimelinePanel } from "./TimelinePanel";
@@ -119,6 +120,8 @@ export function EventDetail({ slug, event, events, results, onResult, onEventCha
           sub={event.response_status == null ? "Captured before this was recorded" : undefined}
         />
       </dl>
+
+      <NotesPanel slug={slug} event={event} onChange={onEventChange} />
 
       <div role="tablist" className="mt-5 flex gap-1 border-b border-line">
         {tabs.map((t) => (

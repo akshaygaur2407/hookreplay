@@ -13,6 +13,8 @@ export interface HookEvent {
   content_type: string | null;
   response_status: number | null;
   pinned: boolean;
+  note?: string | null;
+  tags?: string[];
 }
 
 export interface Endpoint {
