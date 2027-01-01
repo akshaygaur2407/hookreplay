@@ -18,6 +18,7 @@ from app.routers import (
     rules,
     shares,
     targets,
+    tokens,
 )
 from app.services.alerts import alerts_loop
 from app.services.chaos import mark_interrupted_runs, shutdown_runs
@@ -66,3 +67,4 @@ app.include_router(alerts.router)
 app.include_router(imports.router)
 app.include_router(notes.router)
 app.include_router(rules.router)
+app.include_router(tokens.router)

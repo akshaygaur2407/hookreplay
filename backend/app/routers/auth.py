@@ -14,6 +14,7 @@ from app.database import get_db
 from app.models import (
     AlertLog,
     AlertSetting,
+    ApiToken,
     AuthSession,
     ChaosAttempt,
     ChaosRun,
@@ -267,6 +268,7 @@ async def reset_password(body: ResetIn, db: AsyncSession = Depends(get_db)):
     user.password_hash = await asyncio.to_thread(security.hash_password, body.new_password)
     # a reset must end every existing session, and drop any code still waiting
     await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    await db.execute(delete(ApiToken).where(ApiToken.user_id == user.id))
     await db.execute(delete(OtpCode).where(OtpCode.user_id == user.id))
     await db.commit()
     return {"reset": True}
@@ -368,6 +370,7 @@ async def sign_out_everywhere(
     db: AsyncSession = Depends(get_db),
 ):
     await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    await db.execute(delete(ApiToken).where(ApiToken.user_id == user.id))
     await db.commit()
     response.delete_cookie(config.COOKIE_NAME, path="/")
     return {"ok": True}
@@ -407,6 +410,7 @@ async def delete_account(
     await db.execute(delete(User).where(User.id == user_id))
     await db.execute(delete(AlertSetting).where(AlertSetting.user_id == user_id))
     await db.execute(delete(AlertLog).where(AlertLog.user_id == user_id))
+    await db.execute(delete(ApiToken).where(ApiToken.user_id == user_id))
     await db.commit()
 
     response.delete_cookie(config.COOKIE_NAME, path="/")

@@ -1,4 +1,5 @@
 from app.models.alert import AlertLog, AlertSetting
+from app.models.api_token import ApiToken
 from app.models.chaos import ChaosAttempt, ChaosRun
 from app.models.endpoint import Endpoint
 from app.models.event import Event
@@ -11,6 +12,7 @@ from app.models.user import AuthSession, OtpCode, User
 __all__ = [
     "AlertLog",
     "AlertSetting",
+    "ApiToken",
     "AuthSession",
     "ChaosAttempt",
     "ChaosRun",
