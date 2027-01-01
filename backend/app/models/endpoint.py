@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -38,6 +38,7 @@ class Endpoint(Base):
     response_delay_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     fail_remaining: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     fail_status: Mapped[int] = mapped_column(Integer, default=500, server_default="500")
+    response_rules: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # where every captured request is forwarded; None means forwarding is off
     forward_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     forward_target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
