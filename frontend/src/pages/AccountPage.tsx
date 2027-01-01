@@ -10,6 +10,7 @@ import { changePassword, getAccount, signOutEverywhere } from "../lib/api";
 import { validateNewPassword } from "../lib/password";
 import type { Account } from "../lib/types";
 import { ApiTokensCard } from "../components/ApiTokensCard";
+import { ThemeCard } from "../components/ThemeCard";
 import { SharedLinksCard } from "../components/SharedLinksCard";
 
 const inputClass =
@@ -261,6 +262,7 @@ export default function AccountPage() {
             Sign out everywhere
           </button>
         </Card>
+        <ThemeCard />
         <SharedLinksCard />
         <ApiTokensCard />
         <Card

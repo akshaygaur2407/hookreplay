@@ -20,6 +20,22 @@
 
 @layer base {
 
+  /* light theme: same tokens, darker accents so small text stays readable */
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --color-bg: #f6f7fb;
+    --color-panel: #ffffff;
+    --color-raised: #eceff6;
+    --color-line: #d3d8e4;
+    --color-fg: #141a29;
+    --color-muted: #4d566b;
+    --color-signal: #5443d6;
+    --color-signal-hover: #4334bd;
+    --color-live: #08683f;
+    --color-warn: #805300;
+    --color-bad: #b42323;
+  }
+
   html,
   body,
   #root {
@@ -29,6 +45,10 @@
   html {
     /* dark native controls: dropdown menus, form fields, default scrollbars */
     color-scheme: dark;
+  }
+
+  html[data-theme="light"] {
+    color-scheme: light;
   }
 
   body {
