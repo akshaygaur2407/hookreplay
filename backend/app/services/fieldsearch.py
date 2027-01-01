@@ -44,8 +44,9 @@ async def scan_events(
         if not rows:
             break
 
-        bodies = [row.body for row in rows]
-        hits = await asyncio.to_thread(match_batch, bodies, flt)
+        items = [(row.content_type, row.body) for row in rows]
+        hits = await asyncio.to_thread(match_batch, items, flt)
+        scanned_bytes += sum(len(body) for _, body in items)
         for row, hit in zip(rows, hits, strict=True):
             if not hit:
                 continue
@@ -54,7 +55,6 @@ async def scan_events(
                 page.append(row)
 
         scanned += len(rows)
-        scanned_bytes += sum(len(b) for b in bodies)
         cursor = rows[-1].id
         if len(rows) < BATCH:
             break
