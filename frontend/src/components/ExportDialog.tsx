@@ -99,6 +99,7 @@ export function ExportDialog({
   const [format, setFormat] = useState<Format>("json");
   const [redactSecrets, setRedactSecrets] = useState(true);
   const [includeIps, setIncludeIps] = useState(false);
+  const [includeNotes, setIncludeNotes] = useState(false);
   const [target, setTarget] = useState(savedTarget);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -145,7 +146,7 @@ export function ExportDialog({
       }
     }
 
-    const opts: ExportOptions = { redactSecrets, includeIps };
+    const opts: ExportOptions = { redactSecrets, includeIps, includeNotes };
     const total = plan.events.length;
     let done = 0;
     setProgress({ done: 0, total });
@@ -335,6 +336,22 @@ export function ExportDialog({
                   </span>
                 </span>
               </label>
+              {format === "json" && (
+                <label className="flex cursor-pointer items-start gap-2 text-sm text-fg">
+                  <input
+                    type="checkbox"
+                    checked={includeNotes}
+                    onChange={(e) => setIncludeNotes(e.target.checked)}
+                    className="mt-1"
+                  />
+                  <span>
+                    Include notes and tags
+                    <span className="block text-xs leading-relaxed text-muted">
+                      Off by default, since they are private to you.
+                    </span>
+                  </span>
+                </label>
+              )}
             </div>
             <p className="mt-3 rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-xs leading-relaxed text-warn">
               Request bodies are exported exactly as they arrived. Check them for personal data or

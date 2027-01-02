@@ -63,6 +63,12 @@ export function EventList({
               <div className="mt-1.5 flex items-center justify-between text-xs text-muted">
                 <span className="flex items-center gap-2">
                   {timeAgo(ev.received_at, now)}
+                  {ev.tags?.slice(0, 2).map((tag) => (
+                    <span key={tag} className="max-w-20 truncate rounded bg-raised px-1.5 py-0.5 text-[11px]">
+                      {tag}
+                    </span>
+                  ))}
+                  {(ev.tags?.length ?? 0) > 2 && <span>+{(ev.tags?.length ?? 0) - 2}</span>}
                   {failed && (
                     <span
                       title={`We answered this request with ${ev.response_status}`}

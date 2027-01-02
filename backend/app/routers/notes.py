@@ -1,5 +1,3 @@
-import re
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
@@ -11,11 +9,9 @@ from app.routers.endpoints import get_owned_endpoint
 from app.services.deps import get_current_user
 from app.services.ratelimit import enforce
 from app.services.serializers import serialize_event
+from app.services.tags import clean_tags
 
 router = APIRouter(prefix="/api")
-
-TAG = re.compile(r"[a-z0-9][a-z0-9_-]{0,29}")
-
 
 class Notes(BaseModel):
     note: str = Field("", max_length=2000)
@@ -23,11 +19,8 @@ class Notes(BaseModel):
 
     @field_validator("tags")
     @classmethod
-    def clean_tags(cls, value):
-        tags = [t.strip().lower() for t in value]
-        if not all(TAG.fullmatch(t) for t in tags):
-            raise ValueError("Tags use letters, numbers, - and _ (30 characters at most).")
-        return list(dict.fromkeys(tags))
+    def valid_tags(cls, value):
+        return clean_tags(value)
 
 
 @router.put("/endpoints/{slug}/events/{event_id}/notes")
