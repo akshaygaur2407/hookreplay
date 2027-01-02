@@ -16,6 +16,7 @@ from app.services.ratelimit import client_ip, enforce
 from app.services.response_rules import as_endpoint_settings, find_rule
 from app.services.retention import prune_events
 from app.services.serializers import serialize_event
+from app.services.signature_check import verdict
 
 router = APIRouter()
 
@@ -82,12 +83,16 @@ async def capture(
     )
     delay_ms = rule.delay_ms if rule else endpoint.response_delay_ms
 
+    headers = [[k.decode("latin-1"), v.decode("latin-1")] for k, v in request.headers.raw]
     event = Event(
         endpoint_id=endpoint.id,
         method=request.method,
         path="/" + rest,
         query_string=request.url.query,
-        headers=[[k.decode("latin-1"), v.decode("latin-1")] for k, v in request.headers.raw],
+        headers=headers,
+        signature_ok=verdict(
+            endpoint.signature_provider, endpoint.signature_secret_enc, headers, body
+        ),
         body=body,
         content_type=request.headers.get("content-type"),
         source_ip=client_ip(request),

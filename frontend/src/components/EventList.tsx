@@ -69,6 +69,14 @@ export function EventList({
                     </span>
                   ))}
                   {(ev.tags?.length ?? 0) > 2 && <span>+{(ev.tags?.length ?? 0) - 2}</span>}
+                  {ev.signature_ok != null && (
+                    <span
+                      title={ev.signature_ok ? "Signature verified" : "Signature check failed"}
+                      className={ev.signature_ok ? "text-live" : "font-medium text-bad"}
+                    >
+                      {ev.signature_ok ? "✓ signed" : "✗ signature"}
+                    </span>
+                  )}
                   {failed && (
                     <span
                       title={`We answered this request with ${ev.response_status}`}

@@ -19,6 +19,7 @@ from app.routers import (
     notes,
     rules,
     shares,
+    signature,
     targets,
     tokens,
 )
@@ -72,6 +73,7 @@ app.include_router(alerts.router)
 app.include_router(imports.router)
 app.include_router(notes.router)
 app.include_router(rules.router)
+app.include_router(signature.router)
 app.include_router(tokens.router)
 app.include_router(health.router)
 mount_frontend(app, config.STATIC_DIR)

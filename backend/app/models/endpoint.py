@@ -39,6 +39,8 @@ class Endpoint(Base):
     fail_remaining: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     fail_status: Mapped[int] = mapped_column(Integer, default=500, server_default="500")
     response_rules: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    signature_provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    signature_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     # where every captured request is forwarded; None means forwarding is off
     forward_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     forward_target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
