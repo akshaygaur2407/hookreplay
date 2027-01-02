@@ -55,6 +55,9 @@ def describe_failure(f: Forward) -> str:
     return one_line(f.error or "no response", 200)
 
 
+DIGEST_HOUR_UTC = 3  # 08:30 in India
+
+
 @dataclass
 class FailureReport:
     count: int
@@ -103,6 +106,7 @@ class Target:
     quiet_enabled: bool
     quiet_hours: int
     chat_webhook_enc: str | None = None
+    digest_enabled: bool = False
 
 
 async def _load_targets(now: datetime) -> list[Target]:
@@ -114,7 +118,11 @@ async def _load_targets(now: datetime) -> list[Target]:
                 .join(User, User.id == Endpoint.user_id)
                 .where(
                     Endpoint.expires_at > now,
-                    or_(AlertSetting.failures_enabled.is_(True), AlertSetting.quiet_enabled.is_(True)),
+                    or_(
+                        AlertSetting.failures_enabled.is_(True),
+                        AlertSetting.quiet_enabled.is_(True),
+                        AlertSetting.digest_enabled.is_(True),
+                    ),
                 )
             )
         ).all()
@@ -131,6 +139,7 @@ async def _load_targets(now: datetime) -> list[Target]:
                 quiet_enabled=setting.quiet_enabled,
                 quiet_hours=setting.quiet_hours,
                 chat_webhook_enc=setting.chat_webhook_enc,
+                digest_enabled=setting.digest_enabled,
             )
             for setting, endpoint, user in rows
         ]
@@ -245,6 +254,45 @@ async def _check_quiet(target: Target, now: datetime) -> bool:
         return await _deliver(db, target, "quiet", last_id, summary, info, now)
 
 
+async def _check_digest(target: Target, now: datetime) -> bool:
+    """Once a day, from DIGEST_HOUR_UTC: what happened in the last 24 hours."""
+    if not target.digest_enabled or now.hour < DIGEST_HOUR_UTC:
+        return False
+
+    bucket = now.date().toordinal()  # one per endpoint per day
+    since = now - timedelta(days=1)
+    async with SessionLocal() as db:
+        sent = await db.scalar(
+            select(AlertLog.id).where(
+                AlertLog.endpoint_id == target.endpoint_id,
+                AlertLog.kind == "digest",
+                AlertLog.bucket == bucket,
+            )
+        )
+        if sent:
+            return False
+        total, errors = (
+            await db.execute(
+                select(
+                    func.count(Event.id),
+                    func.count(Event.id).filter(Event.response_status >= 400),
+                ).where(Event.endpoint_id == target.endpoint_id, Event.received_at >= since)
+            )
+        ).one()
+        if not total:
+            return False  # silence is what the quiet alert is for
+        forwards = await db.scalars(
+            select(Forward).where(
+                Forward.endpoint_id == target.endpoint_id, Forward.created_at >= since
+            )
+        )
+        failed = analyze_failures(list(forwards)).count
+
+        info = {"total": total, "errors": errors, "failed": failed}
+        summary = f"Last 24 h: {total} received, {failed} failed deliveries"
+        return await _deliver(db, target, "digest", bucket, summary, info, now)
+
+
 async def _prune_logs(now: datetime) -> None:
     async with SessionLocal() as db:
         await db.execute(delete(AlertLog).where(AlertLog.created_at < now - LOG_RETENTION))
@@ -256,10 +304,10 @@ async def evaluate_once(now: datetime | None = None) -> dict:
     sent = {"failures": 0, "quiet": 0}
 
     for target in await _load_targets(now):
-        for kind, check in (("failures", _check_failures), ("quiet", _check_quiet)):
+        for kind, check in (("failures", _check_failures), ("quiet", _check_quiet), ("digest", _check_digest)):
             try:
                 if await check(target, now):
-                    sent[kind] += 1
+                    sent[kind] = sent.get(kind, 0) + 1
             except Exception:
                 log.exception("Alert check '%s' failed for endpoint %s", kind, target.endpoint_id)
 

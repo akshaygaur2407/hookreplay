@@ -72,6 +72,7 @@ async def current_state(db: AsyncSession, endpoint: Endpoint) -> dict:
         "forwarding_on": bool(endpoint.forward_url or endpoint.forward_target_id),
         "smtp_configured": bool(config.BREVO_API_KEY or config.SMTP_HOST),
         "chat": chat.kind_of_stored(row.chat_webhook_enc if row else None),
+        "digest": bool(row and row.digest_enabled),
     }
 
 
@@ -168,5 +169,29 @@ async def set_chat(
         row = AlertSetting(user_id=user.id, endpoint_id=endpoint.id)
         db.add(row)
     row.chat_webhook_enc = stored
+    await db.commit()
+    return await current_state(db, endpoint)
+
+
+class DigestIn(BaseModel):
+    enabled: bool
+
+
+@router.put("/endpoints/{slug}/alerts/digest")
+async def set_digest(
+    slug: str,
+    payload: DigestIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await enforce(f"alerts-digest:{user.id}", 30, 3600, "You're changing this too often.")
+    endpoint = await get_owned_endpoint(db, slug, user)
+    row = (
+        await db.execute(select(AlertSetting).where(AlertSetting.endpoint_id == endpoint.id))
+    ).scalar_one_or_none()
+    if row is None:
+        row = AlertSetting(user_id=user.id, endpoint_id=endpoint.id)
+        db.add(row)
+    row.digest_enabled = payload.enabled
     await db.commit()
     return await current_state(db, endpoint)

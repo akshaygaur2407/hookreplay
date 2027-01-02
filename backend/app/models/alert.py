@@ -32,6 +32,7 @@ class AlertSetting(Base):
     failures_window_min: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
     quiet_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     quiet_hours: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
+    digest_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Slack or Discord webhook URL, encrypted; the URL itself is a secret
     chat_webhook_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
