@@ -218,7 +218,7 @@ export interface AlertSettings {
 
 export interface AlertHistoryItem {
   id: number;
-  kind: "failures" | "quiet";
+  kind: "failures" | "quiet" | "digest";
   summary: string;
   created_at: string;
 }
@@ -229,6 +229,7 @@ export interface AlertsState {
   forwarding_on: boolean;
   smtp_configured: boolean;
   chat?: "slack" | "discord" | null;
+  digest?: boolean;
 }
 
 export interface AlertTestResult {

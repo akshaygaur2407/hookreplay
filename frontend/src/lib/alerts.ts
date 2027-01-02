@@ -103,4 +103,4 @@ export function describeRules(s: AlertSettings): string[] {
 }
 
 export const historyLabel = (kind: AlertHistoryItem["kind"]): string =>
-  kind === "failures" ? "Failed deliveries" : "Went quiet";
+  ({ failures: "Failed deliveries", quiet: "Went quiet", digest: "Daily summary" })[kind];

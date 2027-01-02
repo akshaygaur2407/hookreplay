@@ -46,6 +46,14 @@ def build_alert_email(kind: str, label: str, info: dict) -> tuple[str, str, str]
             "that the sender still points at your capture URL and hasn't paused or removed the webhook."),
         ]
         footer = "This alert is sent once per quiet period. It arms again when the next request arrives."
+    elif kind == "digest":
+        subject = f"[HookReplay] Daily summary for {label}"
+        paragraphs = [
+            f"{_plural(info['total'], 'request')} reached {label} in the last 24 hours.",
+            (f"Answered with an error status: {info['errors']}. "
+             f"Failed forwarding: {info['failed']}."),
+        ]
+        footer = "Sent once a day, and only when something arrived."
     elif kind == "test":
         subject = "[HookReplay] Test alert"
         paragraphs = [
