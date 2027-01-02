@@ -68,3 +68,13 @@ async def test_full_endpoint_is_refused(client, alice, make_endpoint, monkeypatc
     monkeypatch.setattr("app.routers.imports.MAX_EVENTS_PER_ENDPOINT", 1)
     slug = await make_endpoint(alice)
     assert (await send(client, alice, slug, export({}, {}))).status_code == 409
+
+
+async def test_notes_and_tags_come_back(client, alice, make_endpoint):
+    slug = await make_endpoint(alice)
+    r = await send(client, alice, slug, export({"note": " keep ", "tags": ["Refund"]}))
+    assert r.status_code == 200, r.text
+    item = (await client.get(f"/api/endpoints/{slug}/events", headers=alice.headers)).text
+    assert '"note":"keep"' in item and '"tags":["refund"]' in item
+    r = await send(client, alice, slug, export({"tags": ["two words"]}))
+    assert r.status_code == 400

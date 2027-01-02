@@ -8,6 +8,7 @@ export const REDACTED = "[redacted]";
 export interface ExportOptions {
   redactSecrets: boolean;
   includeIps: boolean;
+  includeNotes?: boolean;
 }
 
 export interface ExportItem {
@@ -148,6 +149,9 @@ export function buildJsonExport(items: ExportItem[], opts: ExportOptions, meta: 
       body_size: body.length,
       body: encodeBody(body),
       answered_with: event.response_status,
+      // private to the owner, so only written when asked for
+      ...(opts.includeNotes && event.note ? { note: event.note } : {}),
+      ...(opts.includeNotes && event.tags?.length ? { tags: event.tags } : {}),
       ...(opts.includeIps ? { source_ip: event.source_ip } : {}),
     })),
   };

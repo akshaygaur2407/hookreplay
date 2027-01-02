@@ -38,6 +38,16 @@ export function ResponseRules({ slug }: { slug: string }) {
     setNote(null);
   }
 
+  function move(index: number, by: -1 | 1) {
+    setRules((list) => {
+      if (!list?.[index + by]) return list;
+      const next = [...list];
+      [next[index], next[index + by]] = [next[index + by], next[index]];
+      return next;
+    });
+    setNote(null);
+  }
+
   async function save() {
     try {
       const saved = await api<{ rules: Rule[] }>(path, {
@@ -106,13 +116,21 @@ export function ResponseRules({ slug }: { slug: string }) {
             />
           </label>
           <div className="col-span-2">{text(i, "body", "Response body (optional)")}</div>
+          <div className="flex justify-end gap-2">
+            <button type="button" aria-label="Move rule up" disabled={i === 0} onClick={() => move(i, -1)} className={button}>
+              ↑
+            </button>
+            <button type="button" aria-label="Move rule down" disabled={i === rules.length - 1} onClick={() => move(i, 1)} className={button}>
+              ↓
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => {
               setRules(rules.filter((_, j) => j !== i));
               setNote(null);
             }}
-            className={`${button} justify-self-start`}
+            className={`${button} order-first justify-self-start`}
           >
             Remove
           </button>

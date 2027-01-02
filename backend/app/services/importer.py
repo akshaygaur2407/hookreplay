@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.models import Event
 from app.models.endpoint import utcnow
+from app.services.tags import clean_tags
 
 MAX_REQUESTS = 200  # same as the exporter
 MAX_BODY_BYTES = 1024 * 1024  # same as capture
@@ -43,6 +44,13 @@ class Item(BaseModel):
     body: Body
     answered_with: int | None = Field(None, ge=100, le=599)
     source_ip: str | None = Field(None, max_length=45)
+    note: str | None = Field(None, max_length=2000)
+    tags: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("tags")
+    @classmethod
+    def valid_tags(cls, value):
+        return clean_tags(value)
 
     @field_validator("headers")
     @classmethod
@@ -85,6 +93,8 @@ def parse_export(raw: bytes, endpoint_id: int) -> list[Event]:
                     received_at=min(when, utcnow()),
                     response_status=item.answered_with,
                     source_ip=item.source_ip,
+                    note=(item.note or "").strip() or None,
+                    tags=item.tags or None,
                 )
             )
     except ImportFileError:
