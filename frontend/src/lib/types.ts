@@ -13,6 +13,7 @@ export interface HookEvent {
   content_type: string | null;
   response_status: number | null;
   pinned: boolean;
+  signature_ok?: boolean | null;
   note?: string | null;
   tags?: string[];
 }

@@ -49,6 +49,8 @@ class Event(Base):
     source_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     response_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # None: not checked
+    signature_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # written by the owner, never by the sender
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     tags: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)

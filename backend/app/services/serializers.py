@@ -19,6 +19,7 @@ def serialize_event(e: Event) -> dict:
         "body_truncated": len(e.body) > PREVIEW_BYTES,
         "response_status": e.response_status,
         "pinned": e.pinned,
+        "signature_ok": e.signature_ok,
         "note": e.note,
         "tags": e.tags or [],
     }

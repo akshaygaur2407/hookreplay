@@ -12,6 +12,7 @@ import { CurlButton } from "./CurlButton";
 import { ComparePanel } from "./ComparePanel";
 import { NotesPanel } from "./NotesPanel";
 import { PhonePeCheck } from "./PhonePeCheck";
+import { ServerCheck } from "./ServerCheck";
 import { PinButton } from "./PinButton";
 import { ForwardPanel } from "./ForwardPanel";
 import { TimelinePanel } from "./TimelinePanel";
@@ -194,6 +195,7 @@ export function EventDetail({ slug, event, events, results, onResult, onEventCha
           <>
             <SignaturePanel slug={slug} event={event} />
             <PhonePeCheck headers={event.headers} />
+            <ServerCheck slug={slug} />
           </>
         )}
 
